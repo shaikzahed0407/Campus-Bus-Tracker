@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -10,9 +11,13 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
 import { auth, db } from './firebase';
-import type { BusInfo, BusStop, LiveLocation, UserProfile } from './types';
+import type { BusInfo, BusStop, IdLookup, LiveLocation, UserProfile } from './types';
 
 function normalizeLookupId(identifier: string): string {
   return identifier.trim().toUpperCase().replace(/\s+/g, '');
@@ -63,6 +68,151 @@ export async function fetchUserProfile(uid: string): Promise<UserProfile | null>
     assignedBusId: data.assignedBusId ?? null,
     pickupStopId: data.pickupStopId ?? null,
   };
+}
+
+export async function registerPreRegisteredAdmin(
+  identifier: string,
+  emailInput: string,
+  password: string,
+): Promise<UserProfile> {
+  const lookupKey = normalizeLookupId(identifier);
+  const email = emailInput.trim().toLowerCase().replace(/\s+/g, '');
+
+  if (!lookupKey) throw new Error('Enter your Admin ID.');
+  if (!email.includes('@')) throw new Error('Enter a valid email address.');
+  if (password.length < 6) throw new Error('Password must be at least 6 characters.');
+
+  const lookupSnap = await getDoc(doc(db, 'id_lookups', lookupKey));
+  if (!lookupSnap.exists()) {
+    throw new Error(`Admin ID "${lookupKey}" is not registered yet.`);
+  }
+  const data = lookupSnap.data();
+  const registeredEmail = String(data.email ?? '').trim().toLowerCase();
+  const registeredRole = String(data.role ?? '');
+
+  if (registeredEmail !== email) {
+    throw new Error('This email does not match the email registered for this Admin ID.');
+  }
+  if (registeredRole !== 'admin') {
+    throw new Error(`This ID is registered as "${registeredRole}", not "admin".`);
+  }
+
+  let credential;
+  try {
+    credential = await createUserWithEmailAndPassword(auth, email, password);
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'auth/email-already-in-use') {
+      throw new Error('An account with this email already exists. Switch to Sign In instead.');
+    }
+    throw err;
+  }
+
+  const profile: UserProfile = {
+    uid: credential.user.uid,
+    role: 'admin',
+    identifier: lookupKey,
+    fullName: String(data.fullName ?? lookupKey).trim(),
+    assignedBusId: data.assignedBusId ?? null,
+    pickupStopId: data.pickupStopId ?? null,
+  };
+
+  await setDoc(doc(db, 'users', profile.uid), profile, { merge: true });
+  return profile;
+}
+
+export function watchIdLookups(
+  onData: (lookups: IdLookup[]) => void,
+  onError: (err: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'id_lookups'),
+    (snapshot) => {
+      const list: IdLookup[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          identifier: d.id,
+          email: String(data.email ?? ''),
+          role: data.role === 'driver' || data.role === 'admin' ? data.role : 'student',
+          fullName: data.fullName ? String(data.fullName) : undefined,
+          assignedBusId: data.assignedBusId ?? null,
+          pickupStopId: data.pickupStopId ?? null,
+        };
+      });
+      list.sort((a, b) => a.identifier.localeCompare(b.identifier));
+      onData(list);
+    },
+    (err) => onError(err),
+  );
+}
+
+export async function assertNoDuplicateUserOrLookup({
+  identifier,
+  email,
+  excludeUid,
+  excludeLookupId,
+}: {
+  identifier: string;
+  email?: string;
+  excludeUid?: string;
+  excludeLookupId?: string;
+}): Promise<void> {
+  const lookupKey = normalizeLookupId(identifier);
+  const normalizedEmail = email?.trim().toLowerCase();
+  const prevLookupKey = excludeLookupId ? normalizeLookupId(excludeLookupId) : undefined;
+
+  const [lookupsSnap, usersSnap] = await Promise.all([
+    getDocs(collection(db, 'id_lookups')),
+    getDocs(collection(db, 'users')),
+  ]);
+
+  for (const d of lookupsSnap.docs) {
+    const data = d.data();
+    if (d.id === lookupKey && d.id !== prevLookupKey) {
+      throw new Error(`ID "${lookupKey}" is already registered.`);
+    }
+    if (
+      normalizedEmail &&
+      String(data.email ?? '').trim().toLowerCase() === normalizedEmail &&
+      d.id !== prevLookupKey &&
+      d.id !== lookupKey
+    ) {
+      throw new Error(`Email "${normalizedEmail}" is already registered to ID "${d.id}".`);
+    }
+  }
+
+  for (const d of usersSnap.docs) {
+    if (d.id === excludeUid) continue;
+    const existingId = normalizeLookupId(String(d.data().identifier ?? ''));
+    if (existingId && existingId === lookupKey) {
+      throw new Error(`ID "${lookupKey}" is already assigned to another active user.`);
+    }
+  }
+}
+
+export async function preRegisterUser(invite: IdLookup): Promise<void> {
+  const lookupKey = normalizeLookupId(invite.identifier);
+  const email = invite.email.trim().toLowerCase();
+  if (!lookupKey) throw new Error('ID is required.');
+  if (!email.includes('@')) throw new Error('A valid email is required.');
+
+  await assertNoDuplicateUserOrLookup({
+    identifier: lookupKey,
+    email,
+  });
+
+  await setDoc(doc(db, 'id_lookups', lookupKey), {
+    identifier: lookupKey,
+    email,
+    role: invite.role,
+    fullName: (invite.fullName ?? lookupKey).trim(),
+    assignedBusId: invite.assignedBusId?.trim() || null,
+    pickupStopId: invite.pickupStopId?.trim() || null,
+  });
+}
+
+export async function deleteIdLookup(identifier: string): Promise<void> {
+  await deleteDoc(doc(db, 'id_lookups', normalizeLookupId(identifier)));
 }
 
 export function signOutAdmin(): Promise<void> {
@@ -163,14 +313,28 @@ export function watchLiveLocations(
   );
 }
 
-export async function upsertUser(profile: UserProfile, loginEmail?: string): Promise<void> {
+export async function upsertUser(
+  profile: UserProfile,
+  loginEmail?: string,
+  previousIdentifier?: string,
+): Promise<void> {
+  const lookupKey = normalizeLookupId(profile.identifier);
+  const email = loginEmail?.trim().toLowerCase();
+
+  await assertNoDuplicateUserOrLookup({
+    identifier: lookupKey,
+    email,
+    excludeUid: profile.uid,
+    excludeLookupId: previousIdentifier ?? lookupKey,
+  });
+
   const batch = writeBatch(db);
   batch.set(
     doc(db, 'users', profile.uid),
     {
       uid: profile.uid,
       role: profile.role,
-      identifier: profile.identifier.trim().toUpperCase(),
+      identifier: lookupKey,
       fullName: profile.fullName.trim(),
       assignedBusId: profile.assignedBusId?.trim() || null,
       pickupStopId: profile.pickupStopId?.trim() || null,
@@ -178,14 +342,16 @@ export async function upsertUser(profile: UserProfile, loginEmail?: string): Pro
     { merge: true },
   );
 
-  const email = loginEmail?.trim().toLowerCase();
-  const lookupKey = normalizeLookupId(profile.identifier);
   if (email && lookupKey) {
     batch.set(
       doc(db, 'id_lookups', lookupKey),
       {
+        identifier: lookupKey,
         email,
         role: profile.role,
+        fullName: profile.fullName.trim(),
+        assignedBusId: profile.assignedBusId?.trim() || null,
+        pickupStopId: profile.pickupStopId?.trim() || null,
       },
       { merge: true },
     );

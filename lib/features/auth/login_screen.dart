@@ -18,9 +18,11 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _idController = TextEditingController();
+  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
   AppRole _selectedRole = AppRole.student;
+  bool _isCreateMode = false;
   bool _obscurePassword = true;
   bool _isLoading = false;
   String? _errorMessage;
@@ -28,11 +30,12 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     _idController.dispose();
+    _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
-  Future<void> _handleLogin() async {
+  Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate() || _isLoading) {
       return;
     }
@@ -43,11 +46,20 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      await widget.authService.signIn(
-        identifier: _idController.text.trim(),
-        password: _passwordController.text,
-        role: _selectedRole,
-      );
+      if (_isCreateMode) {
+        await widget.authService.registerPreRegisteredAccount(
+          identifier: _idController.text.trim(),
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+          role: _selectedRole,
+        );
+      } else {
+        await widget.authService.signIn(
+          identifier: _idController.text.trim(),
+          password: _passwordController.text,
+          role: _selectedRole,
+        );
+      }
     } on AuthException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -71,21 +83,32 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isStudent = _selectedRole == AppRole.student;
-    final idLabel = switch (_selectedRole) {
-      AppRole.student => 'University Number or Email',
-      AppRole.driver => 'Driver ID or Email',
-      AppRole.admin => 'Admin ID or Email',
-    };
+    final idLabel = _isCreateMode
+        ? switch (_selectedRole) {
+            AppRole.student => 'University Number',
+            AppRole.driver => 'Driver ID',
+            AppRole.admin => 'Admin ID',
+          }
+        : switch (_selectedRole) {
+            AppRole.student => 'University Number or Email',
+            AppRole.driver => 'Driver ID or Email',
+            AppRole.admin => 'Admin ID or Email',
+          };
     final idHint = switch (_selectedRole) {
-      AppRole.student => 'e.g. SG25ADI000 or name@email.com',
-      AppRole.driver => 'e.g. DRV000 or name@email.com',
-      AppRole.admin => 'e.g. ADMIN01 or admin@email.com',
+      AppRole.student =>
+        _isCreateMode ? 'e.g. SG25ADI001' : 'e.g. SG25ADI000 or name@email.com',
+      AppRole.driver =>
+        _isCreateMode ? 'e.g. DRV001' : 'e.g. DRV000 or name@email.com',
+      AppRole.admin =>
+        _isCreateMode ? 'e.g. ADMIN01' : 'e.g. ADMIN01 or admin@email.com',
     };
-    final buttonLabel = switch (_selectedRole) {
-      AppRole.student => 'Continue as Student',
-      AppRole.driver => 'Continue as Driver',
-      AppRole.admin => 'Continue as Admin',
-    };
+    final buttonLabel = _isCreateMode
+        ? 'Create Account'
+        : switch (_selectedRole) {
+            AppRole.student => 'Continue as Student',
+            AppRole.driver => 'Continue as Driver',
+            AppRole.admin => 'Continue as Admin',
+          };
 
     return Scaffold(
       body: SafeArea(
@@ -114,7 +137,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Sign in to track or share your morning bus location.',
+                      _isCreateMode
+                          ? 'Activate your account using the ID & email registered by your admin.'
+                          : 'Sign in to track or share your morning bus location.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
@@ -174,15 +199,36 @@ class _LoginScreenState extends State<LoginScreen> {
                         return null;
                       },
                     ),
+                    if (_isCreateMode) ...[
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _emailController,
+                        enabled: !_isLoading,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          labelText: 'Registered Email',
+                          hintText: 'name@email.com',
+                          prefixIcon: Icon(Icons.email_outlined),
+                        ),
+                        validator: (value) {
+                          if (!_isCreateMode) return null;
+                          if (value == null || !value.trim().contains('@')) {
+                            return 'Enter the email registered by your admin';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _passwordController,
                       enabled: !_isLoading,
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (_) => _handleLogin(),
+                      onFieldSubmitted: (_) => _handleSubmit(),
                       decoration: InputDecoration(
-                        labelText: 'Password',
+                        labelText: _isCreateMode ? 'Choose Password' : 'Password',
                         prefixIcon: const Icon(Icons.lock_outline),
                         suffixIcon: IconButton(
                           tooltip: _obscurePassword ? 'Show password' : 'Hide password',
@@ -201,6 +247,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       validator: (value) {
                         if (value == null || value.isEmpty) {
                           return 'Enter your password';
+                        }
+                        if (_isCreateMode && value.length < 6) {
+                          return 'Password must be at least 6 characters';
                         }
                         return null;
                       },
@@ -235,7 +284,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ],
                     const SizedBox(height: 24),
                     FilledButton(
-                      onPressed: _isLoading ? null : _handleLogin,
+                      onPressed: _isLoading ? null : _handleSubmit,
                       child: _isLoading
                           ? const SizedBox(
                               height: 20,
@@ -243,6 +292,22 @@ class _LoginScreenState extends State<LoginScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : Text(buttonLabel),
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton(
+                      onPressed: _isLoading
+                          ? null
+                          : () {
+                              setState(() {
+                                _isCreateMode = !_isCreateMode;
+                                _errorMessage = null;
+                              });
+                            },
+                      child: Text(
+                        _isCreateMode
+                            ? 'Already have an account? Sign In'
+                            : 'First time? Create Account',
+                      ),
                     ),
                   ],
                 ),

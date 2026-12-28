@@ -9,6 +9,15 @@ export interface UserProfile {
   pickupStopId?: string | null;
 }
 
+export interface IdLookup {
+  identifier: string;
+  email: string;
+  role: AppRole;
+  fullName?: string;
+  assignedBusId?: string | null;
+  pickupStopId?: string | null;
+}
+
 export interface BusInfo {
   id: string;
   routeName: string;

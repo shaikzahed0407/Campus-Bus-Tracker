@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
-import { signInAdmin } from '../adminService';
+import { registerPreRegisteredAdmin, signInAdmin } from '../adminService';
 import type { UserProfile } from '../types';
 
 interface LoginViewProps {
@@ -8,7 +8,9 @@ interface LoginViewProps {
 }
 
 export function LoginView({ onSignedIn }: LoginViewProps) {
+  const [isCreateMode, setIsCreateMode] = useState(false);
   const [identifier, setIdentifier] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -22,7 +24,9 @@ export function LoginView({ onSignedIn }: LoginViewProps) {
     setError(null);
 
     try {
-      const profile = await signInAdmin(identifier, password);
+      const profile = isCreateMode
+        ? await registerPreRegisteredAdmin(identifier, email, password)
+        : await signInAdmin(identifier, password);
       onSignedIn(profile);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in. Please try again.');
@@ -39,12 +43,18 @@ export function LoginView({ onSignedIn }: LoginViewProps) {
             <ShieldCheck size={28} />
           </div>
           <h1 id="login-title">Admin Web Dashboard</h1>
-          <p>Campus Bus Tracker · Administrators Only</p>
+          <p>
+            {isCreateMode
+              ? 'Activate your pre-registered Admin account'
+              : 'Campus Bus Tracker · Administrators Only'}
+          </p>
         </div>
 
         <form className="form-stack" onSubmit={handleSubmit}>
           <div className="field">
-            <label htmlFor="admin-identifier">Admin ID or Email</label>
+            <label htmlFor="admin-identifier">
+              {isCreateMode ? 'Admin ID' : 'Admin ID or Email'}
+            </label>
             <input
               id="admin-identifier"
               name="username"
@@ -53,7 +63,7 @@ export function LoginView({ onSignedIn }: LoginViewProps) {
               spellCheck={false}
               autoCapitalize="none"
               enterKeyHint="next"
-              placeholder="e.g. ADMIN01 or admin@email.com"
+              placeholder={isCreateMode ? 'e.g. ADMIN01' : 'e.g. ADMIN01 or admin@email.com'}
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               disabled={loading}
@@ -61,15 +71,37 @@ export function LoginView({ onSignedIn }: LoginViewProps) {
             />
           </div>
 
+          {isCreateMode && (
+            <div className="field">
+              <label htmlFor="admin-email">Registered Email</label>
+              <input
+                id="admin-email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                spellCheck={false}
+                enterKeyHint="next"
+                placeholder="admin@email.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={loading}
+                required
+              />
+            </div>
+          )}
+
           <div className="field">
-            <label htmlFor="admin-password">Password</label>
+            <label htmlFor="admin-password">
+              {isCreateMode ? 'Choose Password' : 'Password'}
+            </label>
             <div className="password-row">
               <input
                 id="admin-password"
                 name="password"
                 type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
+                autoComplete={isCreateMode ? 'new-password' : 'current-password'}
                 enterKeyHint="done"
+                minLength={isCreateMode ? 6 : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={loading}
@@ -93,7 +125,27 @@ export function LoginView({ onSignedIn }: LoginViewProps) {
           )}
 
           <button type="submit" className="btn btn-primary btn-full" disabled={loading}>
-            {loading ? 'Signing in...' : 'Sign In'}
+            {loading
+              ? isCreateMode
+                ? 'Creating account...'
+                : 'Signing in...'
+              : isCreateMode
+                ? 'Create Account'
+                : 'Sign In'}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-full"
+            disabled={loading}
+            onClick={() => {
+              setIsCreateMode((prev) => !prev);
+              setError(null);
+            }}
+          >
+            {isCreateMode
+              ? 'Already have an account? Sign In'
+              : 'First time? Create Account'}
           </button>
         </form>
       </section>

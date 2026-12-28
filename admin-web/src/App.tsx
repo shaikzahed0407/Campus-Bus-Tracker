@@ -14,14 +14,17 @@ import {
 } from 'lucide-react';
 import {
   deleteBus,
+  deleteIdLookup,
   deleteStop,
   deleteUser,
   fetchUserProfile,
+  preRegisterUser,
   signOutAdmin,
   upsertBus,
   upsertStop,
   upsertUser,
   watchBuses,
+  watchIdLookups,
   watchLiveLocations,
   watchStops,
   watchUsers,
@@ -30,7 +33,7 @@ import { auth } from './firebase';
 import { LiveFleetMap } from './components/LiveFleetMap';
 import { LoginView } from './components/LoginView';
 import { ModalDialog } from './components/ModalDialog';
-import type { AppRole, BusInfo, BusStop, LiveLocation, UserProfile } from './types';
+import type { AppRole, BusInfo, BusStop, IdLookup, LiveLocation, UserProfile } from './types';
 
 type Tab = 'fleet' | 'buses' | 'users';
 
@@ -50,6 +53,7 @@ export function App() {
 
   const [buses, setBuses] = useState<BusInfo[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
+  const [lookups, setLookups] = useState<IdLookup[]>([]);
   const [locations, setLocations] = useState<Record<string, LiveLocation>>({});
 
   const [roleFilter, setRoleFilter] = useState<AppRole | 'all'>('all');
@@ -109,13 +113,22 @@ export function App() {
     if (!admin) return;
     const unsubBuses = watchBuses(setBuses, (err) => showToast(err.message, true));
     const unsubUsers = watchUsers(setUsers, (err) => showToast(err.message, true));
+    const unsubLookups = watchIdLookups(setLookups, (err) => showToast(err.message, true));
     const unsubLocs = watchLiveLocations(setLocations, (err) => showToast(err.message, true));
     return () => {
       unsubBuses();
       unsubUsers();
+      unsubLookups();
       unsubLocs();
     };
   }, [admin]);
+
+  const pendingInvites = useMemo(() => {
+    const activeIds = new Set(
+      users.map((u) => u.identifier.trim().toUpperCase().replace(/\s+/g, '')),
+    );
+    return lookups.filter((l) => !activeIds.has(l.identifier.trim().toUpperCase()));
+  }, [lookups, users]);
 
   const locationList = useMemo(() => {
     return Object.values(locations).sort((a, b) => {
@@ -418,7 +431,7 @@ export function App() {
             <header className="page-header">
               <div>
                 <h1 id="users-table-title">Users</h1>
-                <p>Manage students, drivers, and admins (syncs `users` and `id_lookups` automatically).</p>
+                <p>Pre-register users by ID & email so they can create their own account (duplicates blocked).</p>
               </div>
               <button
                 type="button"
@@ -429,7 +442,7 @@ export function App() {
                 }}
               >
                 <UserPlus size={16} />
-                Add User Profile
+                Add User
               </button>
             </header>
 
@@ -529,6 +542,68 @@ export function App() {
                 </div>
               )}
             </section>
+
+            {pendingInvites.length > 0 && (
+              <section className="card">
+                <div className="card-header">
+                  <h2 id="pending-table-title">Pending Activation ({pendingInvites.length})</h2>
+                  <span className="badge badge-offline">Waiting for user sign-up</span>
+                </div>
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-labelledby="pending-table-title"
+                  className="table-wrapper"
+                >
+                  <table>
+                    <caption className="sr-only">Pre-registered users waiting to create their account</caption>
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Full Name</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Assigned Bus</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pendingInvites.map((invite) => (
+                        <tr key={invite.identifier}>
+                          <th scope="row" className="mono">{invite.identifier}</th>
+                          <td data-label="Full Name">{invite.fullName || '—'}</td>
+                          <td data-label="Email">{invite.email}</td>
+                          <td data-label="Role">
+                            <span className="badge badge-role">{invite.role}</span>
+                          </td>
+                          <td data-label="Assigned Bus">{invite.assignedBusId || '—'}</td>
+                          <td data-label="Actions">
+                            <button
+                              type="button"
+                              className="btn btn-icon danger"
+                              title="Remove invite"
+                              aria-label={`Remove invite for ${invite.identifier}`}
+                              onClick={() =>
+                                setConfirmState({
+                                  title: `Remove invite ${invite.identifier}?`,
+                                  message: 'They will no longer be able to create an account with this ID.',
+                                  onConfirm: async () => {
+                                    await deleteIdLookup(invite.identifier);
+                                    showToast(`Removed invite ${invite.identifier}.`);
+                                  },
+                                })
+                              }
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
           </>
         )}
       </main>
@@ -548,9 +623,9 @@ export function App() {
         open={userModalOpen}
         existing={editingUser}
         onClose={() => setUserModalOpen(false)}
-        onSaved={(user) => {
+        onSaved={(identifier) => {
           setUserModalOpen(false);
-          showToast(`Saved ${user.identifier}.`);
+          showToast(`Saved ${identifier}.`);
         }}
         onError={(msg) => showToast(msg, true)}
       />
@@ -724,45 +799,63 @@ function UserFormDialog({
   open: boolean;
   existing: UserProfile | null;
   onClose: () => void;
-  onSaved: (user: UserProfile) => void;
+  onSaved: (identifier: string) => void;
   onError: (msg: string) => void;
 }) {
   const [role, setRole] = useState<AppRole>('student');
-  const [uid, setUid] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [fullName, setFullName] = useState('');
   const [assignedBusId, setAssignedBusId] = useState('');
   const [pickupStopId, setPickupStopId] = useState('');
   const [loginEmail, setLoginEmail] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setRole(existing?.role ?? 'student');
-    setUid(existing?.uid ?? '');
     setIdentifier(existing?.identifier ?? '');
     setFullName(existing?.fullName ?? '');
     setAssignedBusId(existing?.assignedBusId ?? '');
     setPickupStopId(existing?.pickupStopId ?? '');
     setLoginEmail('');
+    setFormError(null);
   }, [open, existing]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
+    setFormError(null);
     try {
-      const user: UserProfile = {
-        uid: uid.trim(),
-        role,
-        identifier: identifier.trim().toUpperCase(),
-        fullName: fullName.trim(),
-        assignedBusId: assignedBusId.trim() || null,
-        pickupStopId: pickupStopId.trim() || null,
-      };
-      await upsertUser(user, loginEmail);
-      onSaved(user);
+      const normalizedId = identifier.trim().toUpperCase().replace(/\s+/g, '');
+      if (existing) {
+        await upsertUser(
+          {
+            uid: existing.uid,
+            role,
+            identifier: normalizedId,
+            fullName: fullName.trim(),
+            assignedBusId: assignedBusId.trim() || null,
+            pickupStopId: pickupStopId.trim() || null,
+          },
+          loginEmail,
+          existing.identifier,
+        );
+      } else {
+        await preRegisterUser({
+          identifier: normalizedId,
+          email: loginEmail.trim().toLowerCase(),
+          role,
+          fullName: fullName.trim(),
+          assignedBusId: assignedBusId.trim() || null,
+          pickupStopId: pickupStopId.trim() || null,
+        });
+      }
+      onSaved(normalizedId);
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to save user.');
+      const msg = err instanceof Error ? err.message : 'Failed to save user.';
+      setFormError(msg);
+      onError(msg);
     } finally {
       setSaving(false);
     }
@@ -771,7 +864,7 @@ function UserFormDialog({
   return (
     <ModalDialog
       open={open}
-      title={existing ? `Edit ${existing.identifier}` : 'Add User Profile'}
+      title={existing ? `Edit ${existing.identifier}` : 'Pre-Register User'}
       onClose={onClose}
     >
       <form className="form-stack" onSubmit={handleSubmit}>
@@ -787,17 +880,6 @@ function UserFormDialog({
             <option value="driver">Driver</option>
             <option value="admin">Admin</option>
           </select>
-        </div>
-        <div className="field">
-          <label htmlFor="user-uid">Firebase Auth UID</label>
-          <input
-            id="user-uid"
-            value={uid}
-            onChange={(e) => setUid(e.target.value)}
-            placeholder="Copy from Authentication → Users"
-            disabled={Boolean(existing) || saving}
-            required
-          />
         </div>
         <div className="form-grid">
           <div className="field">
@@ -822,6 +904,20 @@ function UserFormDialog({
             />
           </div>
         </div>
+        <div className="field">
+          <label htmlFor="user-email">
+            {existing ? 'Update Login Email (optional)' : 'Registered Email'}
+          </label>
+          <input
+            id="user-email"
+            type="email"
+            value={loginEmail}
+            onChange={(e) => setLoginEmail(e.target.value)}
+            placeholder="user@email.com"
+            disabled={saving}
+            required={!existing}
+          />
+        </div>
         <div className="form-grid">
           <div className="field">
             <label htmlFor="user-bus">Assigned Bus ID</label>
@@ -844,23 +940,17 @@ function UserFormDialog({
             />
           </div>
         </div>
-        <div className="field">
-          <label htmlFor="user-email">Login Email for ID Lookup (optional)</label>
-          <input
-            id="user-email"
-            type="email"
-            value={loginEmail}
-            onChange={(e) => setLoginEmail(e.target.value)}
-            placeholder="Links ID → email in id_lookups"
-            disabled={saving}
-          />
-        </div>
+        {formError && (
+          <div className="error-banner" role="alert">
+            {formError}
+          </div>
+        )}
         <div className="dialog-actions">
           <button type="button" className="btn" onClick={onClose} disabled={saving}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Saving...' : 'Save User'}
+            {saving ? 'Saving...' : existing ? 'Save Changes' : 'Pre-Register User'}
           </button>
         </div>
       </form>

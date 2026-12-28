@@ -154,7 +154,7 @@ test/
 * Added `test/admin_dashboard_test.dart`.
 * Verified: `flutter analyze` (0 issues), `flutter test` (10/10 passed).
 
-### Phase 9: Standalone Admin Web Dashboard (`admin-web/`) — **DONE**
+### Phase 9: Standalone Admin Web Dashboard (`admin-web/`) — **DONE** (`d53b68d`)
 * Created a completely separate **React + TypeScript + Vite** Admin-only web application in `admin-web/` connected to the same `student-bus-tracker-14e79` Firebase project.
 * **Flutter app unchanged:** Kept the built-in Admin option inside the Flutter app for now (to decide later whether to remove it when packaging the Student/Driver APKs).
 * **Admin-only auth:** Accepts Admin ID (via `id_lookups`) or email + password; immediately denies and signs out non-admin accounts.
@@ -162,6 +162,12 @@ test/
   * **Live Fleet:** KPI cards, real-time Leaflet/OpenStreetMap fleet map with active bus markers, and responsive telemetry table.
   * **Buses & Stops:** Add/edit/delete buses, assign driver UID, and manage ordered pickup stops in a modal dialog.
   * **Users:** Role filter pills (`All`, `Students`, `Drivers`, `Admins`), search box, and add/edit/delete user profiles (syncs `users` and `id_lookups` together in a Firestore batch).
+
+### Phase 10: Invite-Only Account Activation & Duplicate Prevention — **DONE**
+* **Firestore Rules (`firestore.rules`):** Deployed secure rules allowing newly signed-up users to create their own `users/{uid}` document **only** if a matching pre-registered `id_lookups/{ID}` record exists with their exact verified email and role; `list` on `id_lookups` restricted to admins only.
+* **Admin Pre-Registration (`admin-web`):** Admins can now add new users **without a Firebase Auth UID** using Role, ID, Full Name, Registered Email, and optional Bus/Stop ID. Duplicate **University Numbers / Driver IDs** and duplicate **emails** are blocked across both `id_lookups` and `users`. Pending invites appear in a **Pending Activation** table inside the **Users** tab.
+* **Self Sign-Up (Flutter App & `admin-web`):** Added a **"First time? Create Account"** toggle on both login screens so pre-registered users can activate their account and choose their own password. Duplicate emails are also blocked by Firebase Auth with a friendly error message.
+* Verified: `flutter analyze` (0 issues), `flutter test` (10/10 passed), `admin-web` `npm run build` (0 errors), and `firestore.rules` deployed.
 
 ---
 

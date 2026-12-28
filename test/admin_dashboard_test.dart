@@ -23,6 +23,15 @@ class _NoopAuthService implements AuthService {
       throw UnimplementedError();
 
   @override
+  Future<UserProfile> registerPreRegisteredAccount({
+    required String identifier,
+    required String email,
+    required String password,
+    required AppRole role,
+  }) =>
+      throw UnimplementedError();
+
+  @override
   Future<void> signOut() async {}
 }
 

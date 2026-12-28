@@ -21,6 +21,13 @@ abstract class AuthService {
     required AppRole role,
   });
 
+  Future<UserProfile> registerPreRegisteredAccount({
+    required String identifier,
+    required String email,
+    required String password,
+    required AppRole role,
+  });
+
   Future<void> signOut();
 }
 
@@ -96,6 +103,88 @@ class FirebaseAuthService implements AuthService {
 
       return profile;
     } on FirebaseAuthException catch (e) {
+      throw AuthException(_friendlyErrorMessage(e.code));
+    }
+  }
+
+  @override
+  Future<UserProfile> registerPreRegisteredAccount({
+    required String identifier,
+    required String email,
+    required String password,
+    required AppRole role,
+  }) async {
+    final lookupKey =
+        identifier.trim().toUpperCase().replaceAll(RegExp(r'\s+'), '');
+    final normalizedEmail =
+        email.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+
+    if (lookupKey.isEmpty) {
+      throw const AuthException('Enter your ID before creating an account.');
+    }
+    if (!normalizedEmail.contains('@')) {
+      throw const AuthException('Enter a valid email address.');
+    }
+    if (password.length < 6) {
+      throw const AuthException('Password must be at least 6 characters.');
+    }
+
+    final lookupDoc =
+        await _firestore.collection('id_lookups').doc(lookupKey).get();
+    final lookupData = lookupDoc.data();
+    if (!lookupDoc.exists || lookupData == null) {
+      throw AuthException(
+        'ID "$lookupKey" is not registered yet. Ask your admin to add you first.',
+      );
+    }
+
+    final registeredEmail =
+        (lookupData['email'] as String? ?? '').trim().toLowerCase();
+    final registeredRole =
+        AppRole.fromString(lookupData['role'] as String? ?? '');
+
+    if (registeredEmail.isEmpty || registeredEmail != normalizedEmail) {
+      throw const AuthException(
+        'This email does not match the email registered by your admin for this ID.',
+      );
+    }
+    if (registeredRole != role) {
+      throw AuthException(
+        'This ID is registered as a ${registeredRole.name}, not a ${role.name}.',
+      );
+    }
+
+    try {
+      final credential = await _auth.createUserWithEmailAndPassword(
+        email: normalizedEmail,
+        password: password,
+      );
+      final user = credential.user;
+      if (user == null) {
+        throw const AuthException('Could not create account. Please try again.');
+      }
+
+      final profile = UserProfile(
+        uid: user.uid,
+        role: registeredRole,
+        identifier: lookupKey,
+        fullName: (lookupData['fullName'] as String? ?? lookupKey).trim(),
+        assignedBusId: lookupData['assignedBusId'] as String?,
+        pickupStopId: lookupData['pickupStopId'] as String?,
+      );
+
+      await _firestore
+          .collection('users')
+          .doc(user.uid)
+          .set(profile.toMap(), SetOptions(merge: true));
+
+      return profile;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'email-already-in-use') {
+        throw const AuthException(
+          'An account with this email already exists. Switch to Sign In instead.',
+        );
+      }
       throw AuthException(_friendlyErrorMessage(e.code));
     }
   }

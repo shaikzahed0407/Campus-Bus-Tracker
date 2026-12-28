@@ -61,6 +61,16 @@ class FakeAuthService implements AuthService {
   }
 
   @override
+  Future<UserProfile> registerPreRegisteredAccount({
+    required String identifier,
+    required String email,
+    required String password,
+    required AppRole role,
+  }) async {
+    throw const AuthException('Not pre-registered in test.');
+  }
+
+  @override
   Future<void> signOut() async {
     _current = null;
     _controller.add(null);
