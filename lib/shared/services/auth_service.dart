@@ -26,9 +26,11 @@ abstract class AuthService {
 
 /// Converts a user-friendly ID (University Number or Driver ID)
 /// into an internal email address for Firebase Email/Password auth.
-/// If the user enters a full email address containing '@', it is used directly.
 String identifierToEmail(String identifier, AppRole role) {
-  final cleaned = identifier.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+  final cleaned = identifier.trim().toLowerCase().replaceAll(
+    RegExp(r'\s+'),
+    '',
+  );
   if (cleaned.contains('@')) {
     return cleaned;
   }
@@ -41,11 +43,9 @@ String identifierToEmail(String identifier, AppRole role) {
 }
 
 class FirebaseAuthService implements AuthService {
-  FirebaseAuthService({
-    FirebaseAuth? auth,
-    FirebaseFirestore? firestore,
-  })  : _auth = auth ?? FirebaseAuth.instance,
-        _firestore = firestore ?? FirebaseFirestore.instance;
+  FirebaseAuthService({FirebaseAuth? auth, FirebaseFirestore? firestore})
+    : _auth = auth ?? FirebaseAuth.instance,
+      _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
@@ -115,11 +115,12 @@ class FirebaseAuthService implements AuthService {
     return switch (code) {
       'user-not-found' ||
       'wrong-password' ||
-      'invalid-credential' =>
-        'Incorrect ID or password.',
+      'invalid-credential' => 'Incorrect ID or password.',
       'user-disabled' => 'This account has been disabled.',
-      'too-many-requests' => 'Too many attempts. Please wait a moment and try again.',
-      'network-request-failed' => 'No internet connection. Check your network and try again.',
+      'too-many-requests' =>
+        'Too many attempts. Please wait a moment and try again.',
+      'network-request-failed' =>
+        'No internet connection. Check your network and try again.',
       _ => 'Sign-in failed ($code). Please try again.',
     };
   }
