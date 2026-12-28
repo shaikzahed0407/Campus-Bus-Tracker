@@ -135,8 +135,12 @@ class _LoginScreenState extends State<LoginScreen> {
                       enabled: !_isLoading,
                       textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
-                        labelText: isStudent ? 'University Number' : 'Driver ID',
-                        hintText: isStudent ? 'e.g. U20261234' : 'e.g. DRV-104',
+                        labelText: isStudent
+                            ? 'University Number or Email'
+                            : 'Driver ID or Email',
+                        hintText: isStudent
+                            ? 'e.g. U20261234 or name@email.com'
+                            : 'e.g. DRV-104 or name@email.com',
                         prefixIcon: Icon(
                           isStudent ? Icons.person_outline : Icons.badge_outlined,
                         ),
@@ -144,8 +148,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
                           return isStudent
-                              ? 'Enter your university number'
-                              : 'Enter your driver ID';
+                              ? 'Enter your university number or email'
+                              : 'Enter your driver ID or email';
                         }
                         return null;
                       },

@@ -76,7 +76,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Campus Bus Tracker'), findsOneWidget);
-    expect(find.text('University Number'), findsOneWidget);
+    expect(find.text('University Number or Email'), findsOneWidget);
 
     // Reject wrong role
     await tester.enterText(find.byType(TextFormField).at(0), 'DRV-104');
@@ -105,7 +105,7 @@ void main() {
     // Switch to Driver role and log in
     await tester.tap(find.text('Driver'));
     await tester.pumpAndSettle();
-    expect(find.text('Driver ID'), findsOneWidget);
+    expect(find.text('Driver ID or Email'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).at(0), 'DRV-104');
     await tester.enterText(find.byType(TextFormField).at(1), 'secret');

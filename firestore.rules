@@ -25,6 +25,14 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // ID lookups: maps University Number / Driver ID -> email for login.
+    // Allows exact single-document get only (no listing/scraping).
+    match /id_lookups/{identifier} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isAdmin();
+    }
+
     // Buses: signed-in users can read; assigned driver can toggle isActive; admins manage all.
     match /buses/{busId} {
       allow read: if isSignedIn();

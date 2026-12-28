@@ -66,7 +66,7 @@ class FirebaseAuthService implements AuthService {
     required String password,
     required AppRole role,
   }) async {
-    final email = identifierToEmail(identifier, role);
+    final email = await _resolveEmail(identifier, role);
 
     try {
       final credential = await _auth.signInWithEmailAndPassword(
@@ -102,6 +102,27 @@ class FirebaseAuthService implements AuthService {
 
   @override
   Future<void> signOut() => _auth.signOut();
+
+  Future<String> _resolveEmail(String identifier, AppRole role) async {
+    final trimmed = identifier.trim();
+    if (trimmed.contains('@')) {
+      return trimmed.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    }
+
+    final lookupKey = trimmed.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+    try {
+      final doc =
+          await _firestore.collection('id_lookups').doc(lookupKey).get();
+      final mappedEmail = doc.data()?['email'];
+      if (doc.exists && mappedEmail is String && mappedEmail.trim().isNotEmpty) {
+        return mappedEmail.trim().toLowerCase();
+      }
+    } on FirebaseException {
+      // Fall back to deterministic domain mapping if lookup is unavailable.
+    }
+
+    return identifierToEmail(identifier, role);
+  }
 
   Future<UserProfile?> _fetchProfile(String uid) async {
     final doc = await _firestore.collection('users').doc(uid).get();
