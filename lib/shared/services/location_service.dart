@@ -1,0 +1,108 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:geolocator/geolocator.dart';
+
+import '../models/live_location.dart';
+
+class LocationFailure implements Exception {
+  const LocationFailure(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+abstract class LocationService {
+  Future<void> ensurePermission();
+
+  Stream<LiveLocation> positionStream(String busId);
+
+  Future<void> publishLocation(LiveLocation location);
+
+  Future<void> setBusOnline(String busId, {required bool isOnline});
+}
+
+class FirebaseLocationService implements LocationService {
+  FirebaseLocationService({
+    FirebaseFirestore? firestore,
+  }) : _firestore = firestore ?? FirebaseFirestore.instance;
+
+  final FirebaseFirestore _firestore;
+
+  @override
+  Future<void> ensurePermission() async {
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      throw const LocationFailure(
+        'Location services are turned off. Please enable GPS and try again.',
+      );
+    }
+
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+
+    if (permission == LocationPermission.denied) {
+      throw const LocationFailure(
+        'Location permission was denied. Allow location access to share the bus location.',
+      );
+    }
+
+    if (permission == LocationPermission.deniedForever) {
+      throw const LocationFailure(
+        'Location permission is permanently denied. Enable it in browser or device settings.',
+      );
+    }
+  }
+
+  @override
+  Stream<LiveLocation> positionStream(String busId) {
+    const settings = LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 5,
+    );
+
+    return Geolocator.getPositionStream(locationSettings: settings).map(
+      (position) => LiveLocation(
+        busId: busId,
+        latitude: position.latitude,
+        longitude: position.longitude,
+        speedMps: position.speed < 0 ? 0 : position.speed,
+        isOnline: true,
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+  }
+
+  @override
+  Future<void> publishLocation(LiveLocation location) {
+    return _firestore
+        .collection('live_locations')
+        .doc(location.busId)
+        .set(location.toMap(), SetOptions(merge: true));
+  }
+
+  @override
+  Future<void> setBusOnline(String busId, {required bool isOnline}) async {
+    final batch = _firestore.batch();
+
+    batch.set(
+      _firestore.collection('buses').doc(busId),
+      {'isActive': isOnline},
+      SetOptions(merge: true),
+    );
+
+    batch.set(
+      _firestore.collection('live_locations').doc(busId),
+      {
+        'busId': busId,
+        'isOnline': isOnline,
+        'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+      },
+      SetOptions(merge: true),
+    );
+
+    await batch.commit();
+  }
+}

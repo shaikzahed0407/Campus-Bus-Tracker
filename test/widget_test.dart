@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:bus_tracker/main.dart';
+import 'package:bus_tracker/shared/models/live_location.dart';
 import 'package:bus_tracker/shared/models/user_profile.dart';
 import 'package:bus_tracker/shared/services/auth_service.dart';
+import 'package:bus_tracker/shared/services/location_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,18 +12,18 @@ class FakeAuthService implements AuthService {
   FakeAuthService({Map<String, UserProfile>? users})
       : _users = users ??
             const {
-              'U20261234': UserProfile(
+              'SG25ADI000': UserProfile(
                 uid: 'stu-1',
                 role: AppRole.student,
-                identifier: 'U20261234',
-                fullName: 'Asha Rao',
+                identifier: 'SG25ADI000',
+                fullName: 'Test Student',
                 assignedBusId: 'bus-01',
               ),
-              'DRV-104': UserProfile(
+              'DRV000': UserProfile(
                 uid: 'drv-1',
                 role: AppRole.driver,
-                identifier: 'DRV-104',
-                fullName: 'Ramesh Kumar',
+                identifier: 'DRV000',
+                fullName: 'Test Driver',
                 assignedBusId: 'bus-01',
               ),
             };
@@ -65,21 +67,54 @@ class FakeAuthService implements AuthService {
   Future<void> dispose() => _controller.close();
 }
 
+class FakeLocationService implements LocationService {
+  final _controller = StreamController<LiveLocation>.broadcast();
+  final List<LiveLocation> published = [];
+  bool? lastOnlineState;
+
+  @override
+  Future<void> ensurePermission() async {}
+
+  @override
+  Stream<LiveLocation> positionStream(String busId) => _controller.stream;
+
+  @override
+  Future<void> publishLocation(LiveLocation location) async {
+    published.add(location);
+  }
+
+  @override
+  Future<void> setBusOnline(String busId, {required bool isOnline}) async {
+    lastOnlineState = isOnline;
+  }
+
+  void emit(LiveLocation location) => _controller.add(location);
+
+  Future<void> dispose() => _controller.close();
+}
+
 void main() {
   testWidgets(
-      'AuthGate routes Student and Driver logins, rejects role mismatch, and logs out',
+      'AuthGate routes Student and Driver logins, rejects role mismatch, and streams GPS',
       (WidgetTester tester) async {
     final authService = FakeAuthService();
+    final locationService = FakeLocationService();
     addTearDown(authService.dispose);
+    addTearDown(locationService.dispose);
 
-    await tester.pumpWidget(BusTrackerApp(authService: authService));
+    await tester.pumpWidget(
+      BusTrackerApp(
+        authService: authService,
+        locationService: locationService,
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Campus Bus Tracker'), findsOneWidget);
     expect(find.text('University Number or Email'), findsOneWidget);
 
     // Reject wrong role
-    await tester.enterText(find.byType(TextFormField).at(0), 'DRV-104');
+    await tester.enterText(find.byType(TextFormField).at(0), 'DRV000');
     await tester.enterText(find.byType(TextFormField).at(1), 'secret');
     await tester.tap(find.text('Continue as Student'));
     await tester.pumpAndSettle();
@@ -89,14 +124,14 @@ void main() {
     );
 
     // Log in as student
-    await tester.enterText(find.byType(TextFormField).at(0), 'U20261234');
+    await tester.enterText(find.byType(TextFormField).at(0), 'SG25ADI000');
     await tester.enterText(find.byType(TextFormField).at(1), 'secret');
     await tester.tap(find.text('Continue as Student'));
     await tester.pumpAndSettle();
 
     expect(find.text('Student Bus Tracker'), findsOneWidget);
-    expect(find.text('Welcome, Asha Rao'), findsOneWidget);
-    expect(find.text('U20261234 · Assigned bus: bus-01'), findsOneWidget);
+    expect(find.text('Welcome, Test Student'), findsOneWidget);
+    expect(find.text('SG25ADI000 · Assigned bus: bus-01'), findsOneWidget);
 
     // Logout back to login
     await tester.tap(find.byIcon(Icons.logout_rounded));
@@ -107,19 +142,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Driver ID or Email'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextFormField).at(0), 'DRV-104');
+    await tester.enterText(find.byType(TextFormField).at(0), 'DRV000');
     await tester.enterText(find.byType(TextFormField).at(1), 'secret');
     await tester.tap(find.text('Continue as Driver'));
     await tester.pumpAndSettle();
 
     expect(find.text('Driver Console'), findsOneWidget);
-    expect(find.text('Ramesh Kumar'), findsOneWidget);
-    expect(find.text('DRV-104 · Bus: bus-01'), findsOneWidget);
+    expect(find.text('Test Driver'), findsOneWidget);
+    expect(find.text('DRV000 · Bus: bus-01'), findsOneWidget);
 
-    // Toggle morning trip
+    // Start morning trip and emit a fake GPS coordinate
     await tester.tap(find.text('Start Morning Trip'));
     await tester.pumpAndSettle();
     expect(find.text('Morning Pickup Active'), findsOneWidget);
     expect(find.text('Stop Trip'), findsOneWidget);
+    expect(locationService.lastOnlineState, isTrue);
+
+    locationService.emit(
+      LiveLocation(
+        busId: 'bus-01',
+        latitude: 17.385,
+        longitude: 78.4867,
+        speedMps: 10.0,
+        isOnline: true,
+        updatedAtMs: DateTime(2026, 12, 28, 7, 30, 0).millisecondsSinceEpoch,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('17.38500'), findsOneWidget);
+    expect(find.textContaining('78.48670'), findsOneWidget);
+    expect(locationService.published, hasLength(1));
+
+    // Stop trip
+    await tester.ensureVisible(find.text('Stop Trip'));
+    await tester.tap(find.text('Stop Trip'));
+    await tester.pumpAndSettle();
+    expect(locationService.lastOnlineState, isFalse);
+    expect(find.text('Start Morning Trip'), findsOneWidget);
   });
 }
