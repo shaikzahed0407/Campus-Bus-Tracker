@@ -11,11 +11,12 @@ export interface UserProfile {
 
 export interface IdLookup {
   identifier: string;
-  email: string;
+  email?: string;
   role: AppRole;
   fullName?: string;
   assignedBusId?: string | null;
   pickupStopId?: string | null;
+  claimed?: boolean;
 }
 
 export interface BusInfo {

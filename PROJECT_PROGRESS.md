@@ -163,10 +163,10 @@ test/
   * **Buses & Stops:** Add/edit/delete buses, assign driver UID, and manage ordered pickup stops in a modal dialog.
   * **Users:** Role filter pills (`All`, `Students`, `Drivers`, `Admins`), search box, and add/edit/delete user profiles (syncs `users` and `id_lookups` together in a Firestore batch).
 
-### Phase 10: Invite-Only Account Activation & Duplicate Prevention — **DONE**
-* **Firestore Rules (`firestore.rules`):** Deployed secure rules allowing newly signed-up users to create their own `users/{uid}` document **only** if a matching pre-registered `id_lookups/{ID}` record exists with their exact verified email and role; `list` on `id_lookups` restricted to admins only.
-* **Admin Pre-Registration (`admin-web`):** Admins can now add new users **without a Firebase Auth UID** using Role, ID, Full Name, Registered Email, and optional Bus/Stop ID. Duplicate **University Numbers / Driver IDs** and duplicate **emails** are blocked across both `id_lookups` and `users`. Pending invites appear in a **Pending Activation** table inside the **Users** tab.
-* **Self Sign-Up (Flutter App & `admin-web`):** Added a **"First time? Create Account"** toggle on both login screens so pre-registered users can activate their account and choose their own password. Duplicate emails are also blocked by Firebase Auth with a friendly error message.
+### Phase 10: Invite-Only Account Activation & Duplicate Prevention — **DONE** (`9c36e12`)
+* **Admin Pre-Registration (`admin-web`):** Admins pre-register users **without an email or Firebase Auth UID** using only **Role**, **University No. / Driver ID**, **Full Name**, **Assigned Bus ID**, and **Pickup Stop ID** *(shown only for students)*. Duplicate IDs (and emails on edits) are blocked across `id_lookups` and `users`. Pending invites appear in **Pending Activation** inside the **Users** tab.
+* **Self Sign-Up (Flutter App & `admin-web`):** First-time users tap **"First time? Create Account"**, enter their pre-registered ID, and **choose their own email & password**. An atomic Firestore batch creates `users/{uid}` and claims `id_lookups/{ID}` (`email`, `claimed: true`, `uid`) so nobody else can reuse that ID and future logins work with **either ID or email**. Duplicate emails are blocked by Firebase Auth.
+* **Firestore Rules (`firestore.rules`):** Deployed `isUnclaimedLookup()` checks so users can only create their own `users/{uid}` profile and claim their `id_lookups/{ID}` entry **once** if it is unclaimed and matches their role. Existing accounts (`SG25ADI000`, `DRV000`, `ADMIN01`) are protected.
 * Verified: `flutter analyze` (0 issues), `flutter test` (10/10 passed), `admin-web` `npm run build` (0 errors), and `firestore.rules` deployed.
 
 ---

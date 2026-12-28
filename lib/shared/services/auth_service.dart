@@ -140,12 +140,13 @@ class FirebaseAuthService implements AuthService {
 
     final registeredEmail =
         (lookupData['email'] as String? ?? '').trim().toLowerCase();
+    final isClaimed = lookupData['claimed'] == true || registeredEmail.isNotEmpty;
     final registeredRole =
         AppRole.fromString(lookupData['role'] as String? ?? '');
 
-    if (registeredEmail.isEmpty || registeredEmail != normalizedEmail) {
-      throw const AuthException(
-        'This email does not match the email registered by your admin for this ID.',
+    if (isClaimed) {
+      throw AuthException(
+        'ID "$lookupKey" has already been activated. Switch to Sign In instead.',
       );
     }
     if (registeredRole != role) {
@@ -173,10 +174,14 @@ class FirebaseAuthService implements AuthService {
         pickupStopId: lookupData['pickupStopId'] as String?,
       );
 
-      await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .set(profile.toMap(), SetOptions(merge: true));
+      final batch = _firestore.batch();
+      batch.set(_firestore.collection('users').doc(user.uid), profile.toMap());
+      batch.update(_firestore.collection('id_lookups').doc(lookupKey), {
+        'email': normalizedEmail,
+        'claimed': true,
+        'uid': user.uid,
+      });
+      await batch.commit();
 
       return profile;
     } on FirebaseAuthException catch (e) {

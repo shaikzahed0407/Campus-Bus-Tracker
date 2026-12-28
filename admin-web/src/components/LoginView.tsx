@@ -45,7 +45,7 @@ export function LoginView({ onSignedIn }: LoginViewProps) {
           <h1 id="login-title">Admin Web Dashboard</h1>
           <p>
             {isCreateMode
-              ? 'Activate your pre-registered Admin account'
+              ? 'Enter your Admin ID, then choose your own email & password'
               : 'Campus Bus Tracker · Administrators Only'}
           </p>
         </div>
@@ -73,7 +73,7 @@ export function LoginView({ onSignedIn }: LoginViewProps) {
 
           {isCreateMode && (
             <div className="field">
-              <label htmlFor="admin-email">Registered Email</label>
+              <label htmlFor="admin-email">Your Email</label>
               <input
                 id="admin-email"
                 name="email"

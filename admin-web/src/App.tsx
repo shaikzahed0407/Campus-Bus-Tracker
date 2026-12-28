@@ -431,7 +431,7 @@ export function App() {
             <header className="page-header">
               <div>
                 <h1 id="users-table-title">Users</h1>
-                <p>Pre-register users by ID & email so they can create their own account (duplicates blocked).</p>
+                <p>Pre-register users by ID, name, & bus. Users choose their own email & password on first sign-up.</p>
               </div>
               <button
                 type="button"
@@ -561,9 +561,9 @@ export function App() {
                       <tr>
                         <th>ID</th>
                         <th>Full Name</th>
-                        <th>Email</th>
                         <th>Role</th>
                         <th>Assigned Bus</th>
+                        <th>Pickup Stop</th>
                         <th>Actions</th>
                       </tr>
                     </thead>
@@ -572,11 +572,13 @@ export function App() {
                         <tr key={invite.identifier}>
                           <th scope="row" className="mono">{invite.identifier}</th>
                           <td data-label="Full Name">{invite.fullName || '—'}</td>
-                          <td data-label="Email">{invite.email}</td>
                           <td data-label="Role">
                             <span className="badge badge-role">{invite.role}</span>
                           </td>
                           <td data-label="Assigned Bus">{invite.assignedBusId || '—'}</td>
+                          <td data-label="Pickup Stop">
+                            {invite.role === 'student' ? invite.pickupStopId || '—' : '—'}
+                          </td>
                           <td data-label="Actions">
                             <button
                               type="button"
@@ -836,7 +838,7 @@ function UserFormDialog({
             identifier: normalizedId,
             fullName: fullName.trim(),
             assignedBusId: assignedBusId.trim() || null,
-            pickupStopId: pickupStopId.trim() || null,
+            pickupStopId: role === 'student' ? pickupStopId.trim() || null : null,
           },
           loginEmail,
           existing.identifier,
@@ -844,11 +846,10 @@ function UserFormDialog({
       } else {
         await preRegisterUser({
           identifier: normalizedId,
-          email: loginEmail.trim().toLowerCase(),
           role,
           fullName: fullName.trim(),
           assignedBusId: assignedBusId.trim() || null,
-          pickupStopId: pickupStopId.trim() || null,
+          pickupStopId: role === 'student' ? pickupStopId.trim() || null : null,
         });
       }
       onSaved(normalizedId);
@@ -904,21 +905,20 @@ function UserFormDialog({
             />
           </div>
         </div>
-        <div className="field">
-          <label htmlFor="user-email">
-            {existing ? 'Update Login Email (optional)' : 'Registered Email'}
-          </label>
-          <input
-            id="user-email"
-            type="email"
-            value={loginEmail}
-            onChange={(e) => setLoginEmail(e.target.value)}
-            placeholder="user@email.com"
-            disabled={saving}
-            required={!existing}
-          />
-        </div>
-        <div className="form-grid">
+        {existing && (
+          <div className="field">
+            <label htmlFor="user-email">Update Login Email (optional)</label>
+            <input
+              id="user-email"
+              type="email"
+              value={loginEmail}
+              onChange={(e) => setLoginEmail(e.target.value)}
+              placeholder="user@email.com"
+              disabled={saving}
+            />
+          </div>
+        )}
+        <div className={role === 'student' ? 'form-grid' : 'field'}>
           <div className="field">
             <label htmlFor="user-bus">Assigned Bus ID</label>
             <input
@@ -929,16 +929,18 @@ function UserFormDialog({
               disabled={saving}
             />
           </div>
-          <div className="field">
-            <label htmlFor="user-stop">Pickup Stop ID</label>
-            <input
-              id="user-stop"
-              value={pickupStopId}
-              onChange={(e) => setPickupStopId(e.target.value)}
-              placeholder="e.g. stop-1"
-              disabled={saving}
-            />
-          </div>
+          {role === 'student' && (
+            <div className="field">
+              <label htmlFor="user-stop">Pickup Stop ID</label>
+              <input
+                id="user-stop"
+                value={pickupStopId}
+                onChange={(e) => setPickupStopId(e.target.value)}
+                placeholder="e.g. stop-1"
+                disabled={saving}
+              />
+            </div>
+          )}
         </div>
         {formError && (
           <div className="error-banner" role="alert">

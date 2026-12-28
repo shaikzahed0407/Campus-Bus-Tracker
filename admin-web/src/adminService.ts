@@ -88,10 +88,11 @@ export async function registerPreRegisteredAdmin(
   }
   const data = lookupSnap.data();
   const registeredEmail = String(data.email ?? '').trim().toLowerCase();
+  const isClaimed = data.claimed === true || registeredEmail.length > 0;
   const registeredRole = String(data.role ?? '');
 
-  if (registeredEmail !== email) {
-    throw new Error('This email does not match the email registered for this Admin ID.');
+  if (isClaimed) {
+    throw new Error(`Admin ID "${lookupKey}" has already been activated. Switch to Sign In instead.`);
   }
   if (registeredRole !== 'admin') {
     throw new Error(`This ID is registered as "${registeredRole}", not "admin".`);
@@ -117,7 +118,14 @@ export async function registerPreRegisteredAdmin(
     pickupStopId: data.pickupStopId ?? null,
   };
 
-  await setDoc(doc(db, 'users', profile.uid), profile, { merge: true });
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'users', profile.uid), profile);
+  batch.update(doc(db, 'id_lookups', lookupKey), {
+    email,
+    claimed: true,
+    uid: profile.uid,
+  });
+  await batch.commit();
   return profile;
 }
 
@@ -137,6 +145,7 @@ export function watchIdLookups(
           fullName: data.fullName ? String(data.fullName) : undefined,
           assignedBusId: data.assignedBusId ?? null,
           pickupStopId: data.pickupStopId ?? null,
+          claimed: Boolean(data.claimed),
         };
       });
       list.sort((a, b) => a.identifier.localeCompare(b.identifier));
@@ -192,22 +201,21 @@ export async function assertNoDuplicateUserOrLookup({
 
 export async function preRegisterUser(invite: IdLookup): Promise<void> {
   const lookupKey = normalizeLookupId(invite.identifier);
-  const email = invite.email.trim().toLowerCase();
   if (!lookupKey) throw new Error('ID is required.');
-  if (!email.includes('@')) throw new Error('A valid email is required.');
 
   await assertNoDuplicateUserOrLookup({
     identifier: lookupKey,
-    email,
   });
 
   await setDoc(doc(db, 'id_lookups', lookupKey), {
     identifier: lookupKey,
-    email,
+    email: '',
+    claimed: false,
     role: invite.role,
     fullName: (invite.fullName ?? lookupKey).trim(),
     assignedBusId: invite.assignedBusId?.trim() || null,
-    pickupStopId: invite.pickupStopId?.trim() || null,
+    pickupStopId:
+      invite.role === 'student' ? invite.pickupStopId?.trim() || null : null,
   });
 }
 

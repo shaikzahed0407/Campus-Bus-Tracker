@@ -19,8 +19,14 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/buses/$(busId)).data.driverUid == request.auth.uid;
     }
 
+    function isUnclaimedLookup(data) {
+      return (!data.keys().hasAny(['claimed']) || data.claimed != true)
+        && (!data.keys().hasAny(['email']) || data.email == '');
+    }
+
     // Users: each user reads their own profile; admins manage all users.
-    // A newly signed-up user can create their OWN profile only if pre-registered in id_lookups.
+    // A newly signed-up user can create their OWN profile only if their ID is pre-registered
+    // in id_lookups, matches their role, and has not already been claimed.
     match /users/{uid} {
       allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
       allow create: if isAdmin() || (
@@ -29,18 +35,27 @@ service cloud.firestore {
         && request.resource.data.uid == uid
         && request.resource.data.identifier is string
         && exists(/databases/$(database)/documents/id_lookups/$(request.resource.data.identifier))
-        && get(/databases/$(database)/documents/id_lookups/$(request.resource.data.identifier)).data.email == request.auth.token.email
+        && isUnclaimedLookup(get(/databases/$(database)/documents/id_lookups/$(request.resource.data.identifier)).data)
         && get(/databases/$(database)/documents/id_lookups/$(request.resource.data.identifier)).data.role == request.resource.data.role
       );
       allow update, delete: if isAdmin();
     }
 
-    // ID lookups: maps University Number / Driver ID -> pre-registered invite + email.
+    // ID lookups: maps University Number / Driver ID -> pre-registered invite (+ claimed email).
     // Exact single-doc get allowed for login/activation; list restricted to admins.
+    // A newly signed-up user can claim an unclaimed ID exactly once with their own Auth email.
     match /id_lookups/{identifier} {
       allow get: if true;
       allow list: if isAdmin();
-      allow write: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn()
+        && isUnclaimedLookup(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'claimed', 'uid'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.claimed == true
+        && request.resource.data.uid == request.auth.uid
+      );
     }
 
     // Buses: signed-in users can read; assigned driver can toggle isActive; admins manage all.

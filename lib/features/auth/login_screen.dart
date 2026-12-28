@@ -138,7 +138,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 6),
                     Text(
                       _isCreateMode
-                          ? 'Activate your account using the ID & email registered by your admin.'
+                          ? 'Enter the ID from your admin, then choose your own email & password.'
                           : 'Sign in to track or share your morning bus location.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
@@ -207,14 +207,14 @@ class _LoginScreenState extends State<LoginScreen> {
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(
-                          labelText: 'Registered Email',
+                          labelText: 'Your Email',
                           hintText: 'name@email.com',
                           prefixIcon: Icon(Icons.email_outlined),
                         ),
                         validator: (value) {
                           if (!_isCreateMode) return null;
                           if (value == null || !value.trim().contains('@')) {
-                            return 'Enter the email registered by your admin';
+                            return 'Enter a valid email address';
                           }
                           return null;
                         },
