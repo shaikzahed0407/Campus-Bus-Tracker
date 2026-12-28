@@ -44,6 +44,7 @@ class AuthGate extends StatelessWidget {
           AppRole.student || AppRole.admin => StudentHomeScreen(
               profile: profile,
               authService: authService,
+              locationService: locationService,
             ),
         };
       },

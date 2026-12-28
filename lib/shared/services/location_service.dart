@@ -20,6 +20,8 @@ abstract class LocationService {
   Future<void> publishLocation(LiveLocation location);
 
   Future<void> setBusOnline(String busId, {required bool isOnline});
+
+  Stream<LiveLocation?> watchBusLocation(String busId);
 }
 
 class FirebaseLocationService implements LocationService {
@@ -104,5 +106,20 @@ class FirebaseLocationService implements LocationService {
     );
 
     await batch.commit();
+  }
+
+  @override
+  Stream<LiveLocation?> watchBusLocation(String busId) {
+    return _firestore
+        .collection('live_locations')
+        .doc(busId)
+        .snapshots()
+        .map((snapshot) {
+      final data = snapshot.data();
+      if (!snapshot.exists || data == null) {
+        return null;
+      }
+      return LiveLocation.fromMap(data, busId: snapshot.id);
+    });
   }
 }

@@ -69,8 +69,10 @@ class FakeAuthService implements AuthService {
 
 class FakeLocationService implements LocationService {
   final _controller = StreamController<LiveLocation>.broadcast();
+  final _busWatchController = StreamController<LiveLocation?>.broadcast();
   final List<LiveLocation> published = [];
   bool? lastOnlineState;
+  LiveLocation? _latest;
 
   @override
   Future<void> ensurePermission() async {}
@@ -81,6 +83,8 @@ class FakeLocationService implements LocationService {
   @override
   Future<void> publishLocation(LiveLocation location) async {
     published.add(location);
+    _latest = location;
+    _busWatchController.add(location);
   }
 
   @override
@@ -88,9 +92,22 @@ class FakeLocationService implements LocationService {
     lastOnlineState = isOnline;
   }
 
-  void emit(LiveLocation location) => _controller.add(location);
+  @override
+  Stream<LiveLocation?> watchBusLocation(String busId) async* {
+    yield _latest;
+    yield* _busWatchController.stream;
+  }
 
-  Future<void> dispose() => _controller.close();
+  void emit(LiveLocation location) {
+    _latest = location;
+    _controller.add(location);
+    _busWatchController.add(location);
+  }
+
+  Future<void> dispose() async {
+    await _controller.close();
+    await _busWatchController.close();
+  }
 }
 
 void main() {
@@ -132,6 +149,25 @@ void main() {
     expect(find.text('Student Bus Tracker'), findsOneWidget);
     expect(find.text('Welcome, Test Student'), findsOneWidget);
     expect(find.text('SG25ADI000 · Assigned bus: bus-01'), findsOneWidget);
+    expect(find.text('Offline'), findsOneWidget);
+
+    // Emit a live bus location and verify the Student live map updates
+    locationService.emit(
+      LiveLocation(
+        busId: 'bus-01',
+        latitude: 17.385,
+        longitude: 78.4867,
+        speedMps: 10.0,
+        isOnline: true,
+        updatedAtMs: DateTime(2026, 12, 28, 7, 30, 0).millisecondsSinceEpoch,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Live'), findsOneWidget);
+    expect(find.textContaining('17.38500'), findsOneWidget);
+    expect(find.textContaining('36.0 km/h'), findsOneWidget);
+    expect(find.byTooltip('Center on bus'), findsOneWidget);
 
     // Logout back to login
     await tester.tap(find.byIcon(Icons.logout_rounded));
