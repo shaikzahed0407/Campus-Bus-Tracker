@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../models/bus_stop.dart';
 import '../models/live_location.dart';
 
 class LocationFailure implements Exception {
@@ -23,6 +24,8 @@ abstract class LocationService {
   Future<void> setBusOnline(String busId, {required bool isOnline});
 
   Stream<LiveLocation?> watchBusLocation(String busId);
+
+  Stream<List<BusStop>> watchBusStops(String busId);
 }
 
 class FirebaseLocationService implements LocationService {
@@ -149,6 +152,21 @@ class FirebaseLocationService implements LocationService {
         return null;
       }
       return LiveLocation.fromMap(data, busId: snapshot.id);
+    });
+  }
+
+  @override
+  Stream<List<BusStop>> watchBusStops(String busId) {
+    return _firestore
+        .collection('buses')
+        .doc(busId)
+        .collection('stops')
+        .orderBy('order')
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs
+          .map((doc) => BusStop.fromMap(doc.data(), id: doc.id, busId: busId))
+          .toList();
     });
   }
 }

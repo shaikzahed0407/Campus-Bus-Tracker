@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bus_tracker/features/driver/driver_home_screen.dart';
+import 'package:bus_tracker/shared/models/bus_stop.dart';
 import 'package:bus_tracker/shared/models/live_location.dart';
 import 'package:bus_tracker/shared/models/user_profile.dart';
 import 'package:bus_tracker/shared/services/auth_service.dart';
@@ -48,6 +49,9 @@ class _FlakyLocationService implements LocationService {
 
   @override
   Stream<LiveLocation?> watchBusLocation(String busId) => const Stream.empty();
+
+  @override
+  Stream<List<BusStop>> watchBusStops(String busId) => const Stream.empty();
 
   void emit(LiveLocation location) => _controller.add(location);
 

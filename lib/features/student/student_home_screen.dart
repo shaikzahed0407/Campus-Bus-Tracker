@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/models/bus_stop.dart';
 import '../../shared/models/live_location.dart';
 import '../../shared/models/user_profile.dart';
 import '../../shared/services/auth_service.dart';
 import '../../shared/services/location_service.dart';
+import '../../shared/utils/eta_calculator.dart';
 
 class StudentHomeScreen extends StatefulWidget {
   const StudentHomeScreen({
@@ -24,15 +28,29 @@ class StudentHomeScreen extends StatefulWidget {
 }
 
 class _StudentHomeScreenState extends State<StudentHomeScreen> {
+  static const _autoCenterInterval = Duration(seconds: 4);
+
   final MapController _mapController = MapController();
   late final LocationService _locationService;
-  Stream<LiveLocation?>? _busLocationStream;
+
+  StreamSubscription<LiveLocation?>? _locationSub;
+  StreamSubscription<List<BusStop>>? _stopsSub;
+  Timer? _autoCenterTimer;
+
+  LiveLocation? _location;
+  List<BusStop> _stops = const [];
+  Object? _streamError;
+  bool _isReloading = false;
+  bool _mapReady = false;
+  LatLng? _lastCenteredLatLng;
+  LatLng? _pendingCenterLatLng;
 
   @override
   void initState() {
     super.initState();
     _locationService = widget.locationService ?? FirebaseLocationService();
     _subscribeToBus();
+    _startAutoCenterTimer();
   }
 
   @override
@@ -43,14 +61,11 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     }
   }
 
-  void _subscribeToBus() {
-    final busId = _busId;
-    _busLocationStream =
-        busId == null ? null : _locationService.watchBusLocation(busId);
-  }
-
   @override
   void dispose() {
+    _autoCenterTimer?.cancel();
+    _locationSub?.cancel();
+    _stopsSub?.cancel();
     _mapController.dispose();
     super.dispose();
   }
@@ -58,6 +73,112 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   String? get _busId {
     final id = widget.profile.assignedBusId?.trim();
     return (id == null || id.isEmpty) ? null : id;
+  }
+
+  void _startAutoCenterTimer() {
+    _autoCenterTimer?.cancel();
+    _autoCenterTimer = Timer.periodic(_autoCenterInterval, (_) {
+      if (!mounted) return;
+      final location = _location;
+      if (location == null || !location.isOnline || !_hasValidCoordinates(location)) {
+        return;
+      }
+      final target = LatLng(location.latitude, location.longitude);
+      _centerMapOn(target, onlyIfMoved: true);
+    });
+  }
+
+  void _subscribeToBus() {
+    _locationSub?.cancel();
+    _stopsSub?.cancel();
+
+    final busId = _busId;
+    if (busId == null) {
+      return;
+    }
+
+    _locationSub = _locationService.watchBusLocation(busId).listen(
+      (location) {
+        if (!mounted) return;
+        final wasOffline = !(_location?.isOnline ?? false);
+        setState(() {
+          _location = location;
+          _streamError = null;
+          _isReloading = false;
+        });
+
+        if (location != null &&
+            location.isOnline &&
+            _hasValidCoordinates(location)) {
+          final target = LatLng(location.latitude, location.longitude);
+          _pendingCenterLatLng = target;
+          if (wasOffline) {
+            _mapReady = false;
+            _lastCenteredLatLng = null;
+          }
+        } else {
+          _mapReady = false;
+          _pendingCenterLatLng = null;
+          _lastCenteredLatLng = null;
+        }
+      },
+      onError: (Object error) {
+        if (!mounted) return;
+        setState(() {
+          _streamError = error;
+          _isReloading = false;
+        });
+      },
+    );
+
+    _stopsSub = _locationService.watchBusStops(busId).listen(
+      (stops) {
+        if (!mounted) return;
+        setState(() {
+          _stops = stops;
+        });
+      },
+      onError: (_) {
+        // Stops are optional; keep live tracking running even if none exist.
+      },
+    );
+  }
+
+  void _reloadBusStatus() {
+    setState(() {
+      _isReloading = true;
+      _streamError = null;
+    });
+    _subscribeToBus();
+    Future<void>.delayed(const Duration(milliseconds: 500), () {
+      if (mounted && _isReloading) {
+        setState(() {
+          _isReloading = false;
+        });
+      }
+    });
+  }
+
+  void _centerMapOn(LatLng target, {bool onlyIfMoved = false}) {
+    if (!_mapReady) {
+      _pendingCenterLatLng = target;
+      return;
+    }
+
+    if (onlyIfMoved && _lastCenteredLatLng != null) {
+      final moved = (_lastCenteredLatLng!.latitude - target.latitude).abs() > 1e-6 ||
+          (_lastCenteredLatLng!.longitude - target.longitude).abs() > 1e-6;
+      if (!moved) return;
+    }
+
+    try {
+      final currentZoom = _mapController.camera.zoom;
+      _mapController.move(target, currentZoom);
+      _lastCenteredLatLng = target;
+      _pendingCenterLatLng = null;
+    } catch (_) {
+      _pendingCenterLatLng = target;
+    }
   }
 
   String _formatUpdatedAt(int updatedAtMs) {
@@ -83,11 +204,33 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     final busLabel = busId != null
         ? 'Assigned bus: $busId'
         : 'Assigned bus: Not assigned yet';
+    final location = _location;
+    final isOnline = location?.isOnline ?? false;
+
+    EtaResult? eta;
+    if (isOnline && location != null && _hasValidCoordinates(location)) {
+      final targetStop = EtaCalculator.pickTargetStop(
+        stops: _stops,
+        location: location,
+        assignedStopId: widget.profile.pickupStopId,
+      );
+      if (targetStop != null) {
+        eta = EtaCalculator.estimateForStop(
+          location: location,
+          stop: targetStop,
+        );
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Student Bus Tracker'),
         actions: [
+          IconButton(
+            tooltip: 'Reload bus status',
+            onPressed: busId == null || _isReloading ? null : _reloadBusStatus,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
           IconButton(
             tooltip: 'Logout',
             onPressed: widget.authService.signOut,
@@ -100,33 +243,29 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
           padding: const EdgeInsets.all(16),
           child: busId == null
               ? _buildNoBusState(theme, displayName, busLabel)
-              : StreamBuilder<LiveLocation?>(
-                  stream: _busLocationStream,
-                  builder: (context, snapshot) {
-                    final location = snapshot.data;
-                    final isOnline = location?.isOnline ?? false;
-
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildStatusHeader(
-                          theme: theme,
-                          displayName: displayName,
-                          busLabel: busLabel,
-                          isOnline: isOnline,
-                        ),
-                        const SizedBox(height: 16),
-                        Expanded(
-                          child: _buildMapCard(
-                            theme: theme,
-                            snapshot: snapshot,
-                            location: location,
-                            isOnline: isOnline,
-                          ),
-                        ),
-                      ],
-                    );
-                  },
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildStatusHeader(
+                      theme: theme,
+                      displayName: displayName,
+                      busLabel: busLabel,
+                      isOnline: isOnline,
+                    ),
+                    if (eta != null && (eta.isApproaching || eta.hasArrived)) ...[
+                      const SizedBox(height: 12),
+                      _buildApproachAlertBanner(theme, eta),
+                    ],
+                    const SizedBox(height: 16),
+                    Expanded(
+                      child: _buildMapCard(
+                        theme: theme,
+                        location: location,
+                        isOnline: isOnline,
+                        eta: eta,
+                      ),
+                    ),
+                  ],
                 ),
         ),
       ),
@@ -246,30 +385,82 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     );
   }
 
+  Widget _buildApproachAlertBanner(ThemeData theme, EtaResult eta) {
+    final bgColor =
+        eta.hasArrived ? Colors.green.shade100 : Colors.amber.shade100;
+    final fgColor =
+        eta.hasArrived ? Colors.green.shade900 : Colors.amber.shade900;
+    final message = eta.hasArrived
+        ? 'Bus is arriving now at ${eta.stop.name}!'
+        : 'Bus is approaching ${eta.stop.name} (${eta.formattedEta} · ${eta.formattedDistance})';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: fgColor.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            eta.hasArrived
+                ? Icons.notifications_active_rounded
+                : Icons.directions_bus_filled_rounded,
+            color: fgColor,
+            size: 20,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: fgColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildMapCard({
     required ThemeData theme,
-    required AsyncSnapshot<LiveLocation?> snapshot,
     required LiveLocation? location,
     required bool isOnline,
+    required EtaResult? eta,
   }) {
-    if (snapshot.hasError) {
+    if (_streamError != null) {
       return Card(
         child: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text(
-              'Unable to load live bus location: ${snapshot.error}',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Unable to load live bus location: $_streamError',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _isReloading ? null : _reloadBusStatus,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Reload'),
+                ),
+              ],
             ),
           ),
         ),
       );
     }
 
-    if (!_hasValidCoordinates(location)) {
+    // Turn off / hide the map whenever the bus is offline or has no valid GPS yet.
+    if (!isOnline || !_hasValidCoordinates(location)) {
       return Card(
         child: Center(
           child: Padding(
@@ -278,7 +469,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  isOnline ? Icons.gps_not_fixed_rounded : Icons.map_outlined,
+                  isOnline ? Icons.gps_not_fixed_rounded : Icons.schedule_rounded,
                   size: 64,
                   color: theme.colorScheme.primary.withValues(alpha: 0.7),
                 ),
@@ -286,7 +477,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                 Text(
                   isOnline
                       ? 'Waiting for GPS Signal...'
-                      : 'Bus Is Currently Offline',
+                      : 'Waiting for Bus to Start',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -295,11 +486,23 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                 Text(
                   isOnline
                       ? 'Your driver started the trip. Waiting for the first location reading.'
-                      : 'The live map will appear as soon as your driver starts the morning pickup.',
+                      : 'Your bus is currently offline. The live map will appear automatically once the driver starts the morning pickup.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
+                ),
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: _isReloading ? null : _reloadBusStatus,
+                  icon: _isReloading
+                      ? const SizedBox(
+                          height: 18,
+                          width: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                  label: Text(_isReloading ? 'Checking...' : 'Reload'),
                 ),
               ],
             ),
@@ -309,6 +512,38 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     }
 
     final busLatLng = LatLng(location!.latitude, location.longitude);
+    final stopMarkers = _stops.map((stop) {
+      final isAssigned = stop.id == widget.profile.pickupStopId;
+      return Marker(
+        point: LatLng(stop.latitude, stop.longitude),
+        width: isAssigned ? 40 : 32,
+        height: isAssigned ? 40 : 32,
+        child: Tooltip(
+          message: stop.name,
+          child: Container(
+            decoration: BoxDecoration(
+              color: isAssigned
+                  ? theme.colorScheme.primary
+                  : Colors.orange.shade700,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 2),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black26,
+                  blurRadius: 4,
+                  offset: Offset(0, 1),
+                ),
+              ],
+            ),
+            child: Icon(
+              isAssigned ? Icons.star_rounded : Icons.location_on_rounded,
+              color: Colors.white,
+              size: isAssigned ? 22 : 18,
+            ),
+          ),
+        ),
+      );
+    }).toList();
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -319,6 +554,14 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             options: MapOptions(
               initialCenter: busLatLng,
               initialZoom: 15.5,
+              onMapReady: () {
+                _mapReady = true;
+                _lastCenteredLatLng = busLatLng;
+                final pending = _pendingCenterLatLng;
+                if (pending != null) {
+                  _centerMapOn(pending, onlyIfMoved: true);
+                }
+              },
             ),
             children: [
               TileLayer(
@@ -327,15 +570,14 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
               ),
               MarkerLayer(
                 markers: [
+                  ...stopMarkers,
                   Marker(
                     point: busLatLng,
                     width: 48,
                     height: 48,
                     child: Container(
                       decoration: BoxDecoration(
-                        color: isOnline
-                            ? Colors.green.shade700
-                            : theme.colorScheme.outline,
+                        color: Colors.green.shade700,
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white, width: 3),
                         boxShadow: const [
@@ -362,7 +604,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             right: 12,
             child: FloatingActionButton.small(
               tooltip: 'Center on bus',
-              onPressed: () => _mapController.move(busLatLng, 15.5),
+              onPressed: () => _centerMapOn(busLatLng),
               child: const Icon(Icons.my_location_rounded),
             ),
           ),
@@ -382,6 +624,16 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (eta != null) ...[
+                      Text(
+                        '${eta.stop.name}: ${eta.formattedEta} (${eta.formattedDistance})',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                    ],
                     Text(
                       'Lat: ${location.latitude.toStringAsFixed(5)}   '
                       'Lng: ${location.longitude.toStringAsFixed(5)}',

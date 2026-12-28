@@ -41,6 +41,12 @@ service cloud.firestore {
         isAssignedDriver(busId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isActive'])
       );
+
+      // Pickup stops for each bus route.
+      match /stops/{stopId} {
+        allow read: if isSignedIn();
+        allow write: if isAdmin();
+      }
     }
 
     // Live locations: one doc per bus. Signed-in users read; assigned driver or admin updates.

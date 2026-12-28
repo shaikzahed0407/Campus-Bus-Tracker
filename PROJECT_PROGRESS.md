@@ -24,10 +24,13 @@ lib/
 │   ├── models/
 │   │   ├── user_profile.dart               # users/{uid} model & AppRole enum
 │   │   ├── bus_info.dart                   # buses/{busId} model
+│   │   ├── bus_stop.dart                   # buses/{busId}/stops/{stopId} model
 │   │   └── live_location.dart              # live_locations/{busId} model
-│   └── services/
-│       ├── auth_service.dart               # Auth interface + FirebaseAuthService + id_lookups
-│       └── location_service.dart           # Location interface + FirebaseLocationService
+│   ├── services/
+│   │   ├── auth_service.dart               # Auth interface + FirebaseAuthService + id_lookups
+│   │   └── location_service.dart           # Location interface + FirebaseLocationService
+│   └── utils/
+│       └── eta_calculator.dart             # Haversine distance, ETA, & approach detection
 └── features/
     ├── auth/
     │   ├── auth_gate.dart                  # Persistent session listener & role router
@@ -40,8 +43,9 @@ firestore.rules                             # Deployed Cloud Firestore security 
 test/
 ├── auth_service_test.dart                  # Unit tests for ID/email mapping
 ├── driver_reliability_test.dart            # Widget test for GPS upload retry & recovery
+├── eta_calculator_test.dart                # Unit tests for BusStop & ETA calculations
 ├── models_test.dart                        # Unit tests for data model serialization
-└── widget_test.dart                        # End-to-end widget tests (auth + GPS + map)
+└── widget_test.dart                        # End-to-end widget tests (auth + GPS + map + stops)
 ```
 
 ---
@@ -53,6 +57,7 @@ test/
 | `users` | Auth `uid` | `uid`, `role` (`student`/`driver`/`admin`), `identifier`, `fullName`, `assignedBusId`, `pickupStopId` | User reads own profile; admins manage all. |
 | `id_lookups` | Uppercase ID (e.g. `SG25ADI000`, `DRV000`) | `email`, `role` | Exact single-doc `get` allowed for login; `list` blocked; writes admin-only. |
 | `buses` | `busId` (e.g. `bus-01`) | `id`, `routeName`, `plateNumber`, `driverUid` (exact camelCase), `isActive` | Signed-in read; assigned driver can update `isActive`; admins manage all. |
+| `buses/{busId}/stops` | `stopId` (e.g. `stop-1`) | `id`, `busId`, `name`, `latitude`, `longitude`, `order` | Signed-in read; admins manage all. |
 | `live_locations` | `busId` (e.g. `bus-01`) | `busId`, `latitude`, `longitude`, `speedMps`, `isOnline`, `updatedAtMs` | Signed-in read; assigned driver or admin updates; single doc overwritten per bus. |
 
 ### Current Test Accounts
@@ -108,17 +113,22 @@ test/
 * Verified: `flutter analyze` (0 issues), `flutter test` (6/6 passed).
 * *(Reminder: Install Android Studio / Android SDK on `D:\Android` when ready to test locked-screen background tracking on a real Android phone or emulator.)*
 
+### Phase 7: Stops, ETA & Approach Alerts — **DONE**
+* Added `BusStop` model (`buses/{busId}/stops/{stopId}`) and deployed updated `firestore.rules`.
+* Added `EtaCalculator` (Haversine distance, ETA minutes using live speed or 25 km/h fallback, `isApproaching` within 1 km, and `hasArrived` within 100 m).
+* Extended `LocationService` with `watchBusStops(busId)`.
+* Upgraded `StudentHomeScreen`:
+  * **Offline state:** Hides/turns off the map when the bus is offline and shows **"Waiting for Bus to Start"** with a built-in **Reload** button (plus a refresh icon in the app bar).
+  * **Auto-follow:** Automatically re-centers the map on the bus's new GPS position every **4 seconds** while Live (manual **Center on bus** button still available).
+  * **Stops & ETA:** Plots route stop markers (highlighting the student's assigned `pickupStopId`), shows stop distance & ETA in the overlay card, and displays an in-app **Approach Alert Banner** when the bus is within 1 km or arriving.
+* Added `test/eta_calculator_test.dart` and expanded `test/widget_test.dart` to verify offline hiding, reload button, ETA, approach banner, and returning to offline state.
+* Verified: `flutter analyze` (0 issues), `flutter test` (9/9 passed), and `firestore.rules` deployed.
+
 ---
 
 ## Remaining Phases (Roadmap)
 
-### Phase 7: Stops, ETA & Approach Alerts *(Next)*
-* Add a `stops` subcollection/collection for morning pickup routes and plot stop markers on the Student map.
-* Display the student's assigned pickup stop and estimated arrival time (ETA).
-* Add optional push notifications (Firebase Cloud Messaging) when the bus approaches the student's stop.
-* Update `PROJECT_PROGRESS.md` and commit verified checkpoint.
-
-### Phase 8: Web Admin Dashboard *(Optional)*
+### Phase 8: Web Admin Dashboard *(Next / Optional)*
 * Build a separate lightweight web admin panel (React/Next.js or Flutter Web) connected to the same `student-bus-tracker-14e79` Firebase project.
 * Allow admins to add/edit/remove students, drivers, buses, routes, and pickup stops (automatically creating matching `users` and `id_lookups` documents).
 * Update `PROJECT_PROGRESS.md` and commit verified checkpoint.

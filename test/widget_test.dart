@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bus_tracker/main.dart';
+import 'package:bus_tracker/shared/models/bus_stop.dart';
 import 'package:bus_tracker/shared/models/live_location.dart';
 import 'package:bus_tracker/shared/models/user_profile.dart';
 import 'package:bus_tracker/shared/services/auth_service.dart';
@@ -18,6 +19,7 @@ class FakeAuthService implements AuthService {
                 identifier: 'SG25ADI000',
                 fullName: 'Test Student',
                 assignedBusId: 'bus-01',
+                pickupStopId: 'stop-1',
               ),
               'DRV000': UserProfile(
                 uid: 'drv-1',
@@ -70,9 +72,20 @@ class FakeAuthService implements AuthService {
 class FakeLocationService implements LocationService {
   final _controller = StreamController<LiveLocation>.broadcast();
   final _busWatchController = StreamController<LiveLocation?>.broadcast();
+  final _stopsController = StreamController<List<BusStop>>.broadcast();
   final List<LiveLocation> published = [];
   bool? lastOnlineState;
   LiveLocation? _latest;
+  List<BusStop> stops = const [
+    BusStop(
+      id: 'stop-1',
+      busId: 'bus-01',
+      name: 'Main Gate',
+      latitude: 17.390,
+      longitude: 78.4867,
+      order: 1,
+    ),
+  ];
 
   @override
   Future<void> ensurePermission() async {}
@@ -90,12 +103,29 @@ class FakeLocationService implements LocationService {
   @override
   Future<void> setBusOnline(String busId, {required bool isOnline}) async {
     lastOnlineState = isOnline;
+    if (!isOnline && _latest != null) {
+      _latest = LiveLocation(
+        busId: _latest!.busId,
+        latitude: _latest!.latitude,
+        longitude: _latest!.longitude,
+        speedMps: 0,
+        isOnline: false,
+        updatedAtMs: _latest!.updatedAtMs,
+      );
+      _busWatchController.add(_latest);
+    }
   }
 
   @override
   Stream<LiveLocation?> watchBusLocation(String busId) async* {
     yield _latest;
     yield* _busWatchController.stream;
+  }
+
+  @override
+  Stream<List<BusStop>> watchBusStops(String busId) async* {
+    yield stops;
+    yield* _stopsController.stream;
   }
 
   void emit(LiveLocation location) {
@@ -107,6 +137,7 @@ class FakeLocationService implements LocationService {
   Future<void> dispose() async {
     await _controller.close();
     await _busWatchController.close();
+    await _stopsController.close();
   }
 }
 
@@ -150,8 +181,10 @@ void main() {
     expect(find.text('Welcome, Test Student'), findsOneWidget);
     expect(find.text('SG25ADI000 · Assigned bus: bus-01'), findsOneWidget);
     expect(find.text('Offline'), findsOneWidget);
+    expect(find.text('Waiting for Bus to Start'), findsOneWidget);
+    expect(find.text('Reload'), findsOneWidget);
 
-    // Emit a live bus location and verify the Student live map updates
+    // Emit a live bus location near stop-1 and verify map + ETA + alert appear
     locationService.emit(
       LiveLocation(
         busId: 'bus-01',
@@ -165,9 +198,28 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('Live'), findsOneWidget);
+    expect(find.textContaining('Main Gate:'), findsOneWidget);
+    expect(find.textContaining('Bus is approaching Main Gate'), findsOneWidget);
     expect(find.textContaining('17.38500'), findsOneWidget);
     expect(find.textContaining('36.0 km/h'), findsOneWidget);
     expect(find.byTooltip('Center on bus'), findsOneWidget);
+
+    // Going back offline hides the map and shows waiting message again
+    locationService.emit(
+      LiveLocation(
+        busId: 'bus-01',
+        latitude: 17.385,
+        longitude: 78.4867,
+        speedMps: 0.0,
+        isOnline: false,
+        updatedAtMs: DateTime(2026, 12, 28, 7, 35, 0).millisecondsSinceEpoch,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text('Waiting for Bus to Start'), findsOneWidget);
+    expect(find.byTooltip('Center on bus'), findsNothing);
 
     // Logout back to login
     await tester.tap(find.byIcon(Icons.logout_rounded));
