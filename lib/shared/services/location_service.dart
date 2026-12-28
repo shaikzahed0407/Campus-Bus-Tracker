@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../models/live_location.dart';
@@ -60,10 +61,7 @@ class FirebaseLocationService implements LocationService {
 
   @override
   Stream<LiveLocation> positionStream(String busId) {
-    const settings = LocationSettings(
-      accuracy: LocationAccuracy.high,
-      distanceFilter: 5,
-    );
+    final settings = _buildLocationSettings();
 
     return Geolocator.getPositionStream(locationSettings: settings).map(
       (position) => LiveLocation(
@@ -74,6 +72,37 @@ class FirebaseLocationService implements LocationService {
         isOnline: true,
         updatedAtMs: DateTime.now().millisecondsSinceEpoch,
       ),
+    );
+  }
+
+  LocationSettings _buildLocationSettings() {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 5,
+        intervalDuration: const Duration(seconds: 4),
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: 'Morning Pickup Active',
+          notificationText: 'Sharing live bus location with students.',
+          enableWakeLock: true,
+        ),
+      );
+    }
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      return AppleSettings(
+        accuracy: LocationAccuracy.high,
+        activityType: ActivityType.automotiveNavigation,
+        distanceFilter: 5,
+        pauseLocationUpdatesAutomatically: false,
+        showBackgroundLocationIndicator: true,
+        allowBackgroundLocationUpdates: true,
+      );
+    }
+
+    return const LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 5,
     );
   }
 

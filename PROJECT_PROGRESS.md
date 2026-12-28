@@ -39,6 +39,7 @@ lib/
 firestore.rules                             # Deployed Cloud Firestore security rules
 test/
 ├── auth_service_test.dart                  # Unit tests for ID/email mapping
+├── driver_reliability_test.dart            # Widget test for GPS upload retry & recovery
 ├── models_test.dart                        # Unit tests for data model serialization
 └── widget_test.dart                        # End-to-end widget tests (auth + GPS + map)
 ```
@@ -98,17 +99,20 @@ test/
 * Upgraded `StudentHomeScreen` with a cached Firestore stream, interactive OpenStreetMap, moving bus marker (green when Live, grey when Offline), **Center on bus** button, speed/coordinates/timestamp overlay, and clean offline/empty/error states.
 * Verified: `flutter analyze` (0 issues), `flutter test` (5/5 passed), and end-to-end Driver → Firestore → Student live map tested in Chrome.
 
+### Phase 6: Background Tracking & Reliability — **DONE**
+* Added Android background tracking permissions (`ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, `WAKE_LOCK`) in `AndroidManifest.xml`.
+* Added iOS background location mode (`NSLocationAlwaysAndWhenInUseUsageDescription`, `UIBackgroundModes: location`) in `Info.plist`.
+* Upgraded `FirebaseLocationService.positionStream` with platform-aware `AndroidSettings` (foreground notification + wake lock + 4s interval) and `AppleSettings` (`automotiveNavigation`, background updates enabled), keeping Web clean for Chrome testing.
+* Added automatic poor-network retry handling in `DriverHomeScreen` (pending upload queue, non-overlapping upload guard, 5s retry timer, clear `Synced HH:MM:SS` indicator, and automatic recovery banner clearing).
+* Added `test/driver_reliability_test.dart` verifying upload failure warning and recovery.
+* Verified: `flutter analyze` (0 issues), `flutter test` (6/6 passed).
+* *(Reminder: Install Android Studio / Android SDK on `D:\Android` when ready to test locked-screen background tracking on a real Android phone or emulator.)*
+
 ---
 
 ## Remaining Phases (Roadmap)
 
-### Phase 6: Background Tracking & Reliability *(Next)*
-* Install Android Studio & Android SDK on `D:\Android` (to test on real Android phone / emulator).
-* Configure Android foreground service notification and iOS background location mode so GPS continues when the driver's phone screen is locked or app is minimized.
-* Add offline/poor-network retry handling and battery-friendly update intervals.
-* Update `PROJECT_PROGRESS.md` and commit verified checkpoint.
-
-### Phase 7: Stops, ETA & Approach Alerts
+### Phase 7: Stops, ETA & Approach Alerts *(Next)*
 * Add a `stops` subcollection/collection for morning pickup routes and plot stop markers on the Student map.
 * Display the student's assigned pickup stop and estimated arrival time (ETA).
 * Add optional push notifications (Firebase Cloud Messaging) when the bus approaches the student's stop.

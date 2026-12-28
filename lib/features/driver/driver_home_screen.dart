@@ -28,11 +28,16 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
 
   late final LocationService _locationService;
   StreamSubscription<LiveLocation>? _locationSub;
+  Timer? _retryTimer;
   DateTime? _lastPublishAt;
   LiveLocation? _lastLocation;
+  LiveLocation? _pendingLocation;
 
   bool _isTripActive = false;
   bool _isBusy = false;
+  bool _isUploading = false;
+  int _consecutiveUploadFailures = 0;
+  int? _lastSyncedAtMs;
   String? _errorMessage;
 
   @override
@@ -43,6 +48,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
 
   @override
   void dispose() {
+    _retryTimer?.cancel();
     _locationSub?.cancel();
     super.dispose();
   }
@@ -72,26 +78,24 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       await _locationService.setBusOnline(busId, isOnline: true);
 
       _lastPublishAt = null;
+      _pendingLocation = null;
+      _consecutiveUploadFailures = 0;
+      _lastSyncedAtMs = null;
+
       _locationSub = _locationService.positionStream(busId).listen(
-        (location) async {
+        (location) {
           if (!mounted) return;
           setState(() {
             _lastLocation = location;
           });
 
+          _pendingLocation = location;
           final now = DateTime.now();
-          if (_lastPublishAt == null ||
-              now.difference(_lastPublishAt!) >= _minPublishInterval) {
-            _lastPublishAt = now;
-            try {
-              await _locationService.publishLocation(location);
-            } catch (_) {
-              if (!mounted) return;
-              setState(() {
-                _errorMessage =
-                    'Could not upload GPS update. Will retry on the next reading.';
-              });
-            }
+          final shouldThrottle = _lastPublishAt != null &&
+              now.difference(_lastPublishAt!) < _minPublishInterval &&
+              _consecutiveUploadFailures == 0;
+          if (!shouldThrottle) {
+            _uploadPendingLocation();
           }
         },
         onError: (_) {
@@ -125,10 +129,51 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     }
   }
 
+  Future<void> _uploadPendingLocation() async {
+    final location = _pendingLocation;
+    if (location == null || _isUploading) {
+      return;
+    }
+
+    _isUploading = true;
+    _lastPublishAt = DateTime.now();
+    _retryTimer?.cancel();
+
+    try {
+      await _locationService.publishLocation(location);
+      if (!mounted) return;
+      final wasSameLocation = identical(_pendingLocation, location);
+      if (wasSameLocation) {
+        _pendingLocation = null;
+      }
+      setState(() {
+        _consecutiveUploadFailures = 0;
+        _lastSyncedAtMs = location.updatedAtMs;
+        _errorMessage = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _consecutiveUploadFailures += 1;
+        _errorMessage =
+            'Sync delayed (attempt $_consecutiveUploadFailures). Will retry automatically.';
+      });
+      _retryTimer = Timer(const Duration(seconds: 5), () {
+        if (mounted && _isTripActive && _pendingLocation != null) {
+          _uploadPendingLocation();
+        }
+      });
+    } finally {
+      _isUploading = false;
+    }
+  }
+
   Future<void> _stopTrip() async {
     final busId = _busId;
     final sub = _locationSub;
     _locationSub = null;
+    _retryTimer?.cancel();
+    _pendingLocation = null;
 
     setState(() {
       _isBusy = true;
@@ -311,7 +356,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                                 const SizedBox(height: 4),
                                 Text(
                                   'Speed: ${(loc.speedMps * 3.6).toStringAsFixed(1)} km/h · '
-                                  'Updated ${_formatUpdatedAt(loc.updatedAtMs)}',
+                                  '${_lastSyncedAtMs != null ? 'Synced ${_formatUpdatedAt(_lastSyncedAtMs!)}' : 'Updated ${_formatUpdatedAt(loc.updatedAtMs)}'}',
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: theme.colorScheme.onSurfaceVariant,
                                   ),
