@@ -1,12 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../driver/driver_home_screen.dart';
-import '../student/student_home_screen.dart';
-
-enum UserRole { student, driver }
+import '../../shared/models/user_profile.dart';
+import '../../shared/services/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({
+    super.key,
+    required this.authService,
+  });
+
+  final AuthService authService;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -17,8 +20,10 @@ class _LoginScreenState extends State<LoginScreen> {
   final _idController = TextEditingController();
   final _passwordController = TextEditingController();
 
-  UserRole _selectedRole = UserRole.student;
+  AppRole _selectedRole = AppRole.student;
   bool _obscurePassword = true;
+  bool _isLoading = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -27,26 +32,45 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _handleLogin() {
-    if (!_formKey.currentState!.validate()) {
+  Future<void> _handleLogin() async {
+    if (!_formKey.currentState!.validate() || _isLoading) {
       return;
     }
 
-    final userId = _idController.text.trim();
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
-    final destination = _selectedRole == UserRole.student
-        ? StudentHomeScreen(universityNumber: userId)
-        : DriverHomeScreen(driverId: userId);
-
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => destination),
-    );
+    try {
+      await widget.authService.signIn(
+        identifier: _idController.text.trim(),
+        password: _passwordController.text,
+        role: _selectedRole,
+      );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Something went wrong. Please try again.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isStudent = _selectedRole == UserRole.student;
+    final isStudent = _selectedRole == AppRole.student;
 
     return Scaffold(
       body: SafeArea(
@@ -82,29 +106,33 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 28),
-                    SegmentedButton<UserRole>(
+                    SegmentedButton<AppRole>(
                       segments: const [
-                        ButtonSegment<UserRole>(
-                          value: UserRole.student,
+                        ButtonSegment<AppRole>(
+                          value: AppRole.student,
                           label: Text('Student'),
                           icon: Icon(Icons.school_outlined),
                         ),
-                        ButtonSegment<UserRole>(
-                          value: UserRole.driver,
+                        ButtonSegment<AppRole>(
+                          value: AppRole.driver,
                           label: Text('Driver'),
                           icon: Icon(Icons.badge_outlined),
                         ),
                       ],
                       selected: {_selectedRole},
-                      onSelectionChanged: (selection) {
-                        setState(() {
-                          _selectedRole = selection.first;
-                        });
-                      },
+                      onSelectionChanged: _isLoading
+                          ? null
+                          : (selection) {
+                              setState(() {
+                                _selectedRole = selection.first;
+                                _errorMessage = null;
+                              });
+                            },
                     ),
                     const SizedBox(height: 20),
                     TextFormField(
                       controller: _idController,
+                      enabled: !_isLoading,
                       textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
                         labelText: isStudent ? 'University Number' : 'Driver ID',
@@ -125,6 +153,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _passwordController,
+                      enabled: !_isLoading,
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
                       onFieldSubmitted: (_) => _handleLogin(),
@@ -152,18 +181,46 @@ class _LoginScreenState extends State<LoginScreen> {
                         return null;
                       },
                     ),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.errorContainer,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.error_outline,
+                              size: 20,
+                              color: theme.colorScheme.onErrorContainer,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                _errorMessage!,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onErrorContainer,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 24),
                     FilledButton(
-                      onPressed: _handleLogin,
-                      child: Text(isStudent ? 'Continue as Student' : 'Continue as Driver'),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Phase 1 shell: real login verification will be connected in Phase 3.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                      onPressed: _isLoading ? null : _handleLogin,
+                      child: _isLoading
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(
+                              isStudent ? 'Continue as Student' : 'Continue as Driver',
+                            ),
                     ),
                   ],
                 ),

@@ -1,14 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../auth/login_screen.dart';
+import '../../shared/models/user_profile.dart';
+import '../../shared/services/auth_service.dart';
 
 class DriverHomeScreen extends StatefulWidget {
   const DriverHomeScreen({
     super.key,
-    required this.driverId,
+    required this.profile,
+    required this.authService,
   });
 
-  final String driverId;
+  final UserProfile profile;
+  final AuthService authService;
 
   @override
   State<DriverHomeScreen> createState() => _DriverHomeScreenState();
@@ -16,12 +19,6 @@ class DriverHomeScreen extends StatefulWidget {
 
 class _DriverHomeScreenState extends State<DriverHomeScreen> {
   bool _isTripActive = false;
-
-  void _logout() {
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
-    );
-  }
 
   void _toggleTrip() {
     setState(() {
@@ -32,6 +29,10 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final busLabel = widget.profile.assignedBusId != null &&
+            widget.profile.assignedBusId!.isNotEmpty
+        ? 'Bus: ${widget.profile.assignedBusId}'
+        : 'Bus: Not assigned yet';
 
     return Scaffold(
       appBar: AppBar(
@@ -39,7 +40,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
         actions: [
           IconButton(
             tooltip: 'Logout',
-            onPressed: _logout,
+            onPressed: widget.authService.signOut,
             icon: const Icon(Icons.logout_rounded),
           ),
         ],
@@ -72,16 +73,16 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Driver ID: ${widget.driverId}',
+                              widget.profile.fullName.isNotEmpty
+                                  ? widget.profile.fullName
+                                  : 'Driver ID: ${widget.profile.identifier}',
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              _isTripActive
-                                  ? 'Trip status: Active (local demo)'
-                                  : 'Trip status: Not started',
+                              '${widget.profile.identifier} · $busLabel',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),

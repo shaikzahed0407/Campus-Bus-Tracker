@@ -1,24 +1,27 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../auth/login_screen.dart';
+import '../../shared/models/user_profile.dart';
+import '../../shared/services/auth_service.dart';
 
 class StudentHomeScreen extends StatelessWidget {
   const StudentHomeScreen({
     super.key,
-    required this.universityNumber,
+    required this.profile,
+    required this.authService,
   });
 
-  final String universityNumber;
-
-  void _logout(BuildContext context) {
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
-    );
-  }
+  final UserProfile profile;
+  final AuthService authService;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final displayName =
+        profile.fullName.isNotEmpty ? profile.fullName : profile.identifier;
+    final busLabel =
+        profile.assignedBusId != null && profile.assignedBusId!.isNotEmpty
+            ? 'Assigned bus: ${profile.assignedBusId}'
+            : 'Assigned bus: Not assigned yet';
 
     return Scaffold(
       appBar: AppBar(
@@ -26,7 +29,7 @@ class StudentHomeScreen extends StatelessWidget {
         actions: [
           IconButton(
             tooltip: 'Logout',
-            onPressed: () => _logout(context),
+            onPressed: authService.signOut,
             icon: const Icon(Icons.logout_rounded),
           ),
         ],
@@ -55,14 +58,14 @@ class StudentHomeScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Welcome, $universityNumber',
+                              'Welcome, $displayName',
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Assigned bus: Not connected yet',
+                              '${profile.identifier} · $busLabel',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
