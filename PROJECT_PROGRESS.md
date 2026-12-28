@@ -27,20 +27,24 @@ lib/
 │   │   ├── bus_stop.dart                   # buses/{busId}/stops/{stopId} model
 │   │   └── live_location.dart              # live_locations/{busId} model
 │   ├── services/
+│   │   ├── admin_service.dart              # Admin CRUD for users, id_lookups, buses, & stops
 │   │   ├── auth_service.dart               # Auth interface + FirebaseAuthService + id_lookups
 │   │   └── location_service.dart           # Location interface + FirebaseLocationService
 │   └── utils/
 │       └── eta_calculator.dart             # Haversine distance, ETA, & approach detection
 └── features/
+    ├── admin/
+    │   └── admin_home_screen.dart          # Admin dashboard (Buses, Stops, Users, Live Fleet)
     ├── auth/
     │   ├── auth_gate.dart                  # Persistent session listener & role router
-    │   └── login_screen.dart               # Dual-role login (ID or Email + Password)
+    │   └── login_screen.dart               # Role login (Student / Driver / Admin)
     ├── driver/
     │   └── driver_home_screen.dart         # Start/Stop morning trip & live GPS broadcaster
     └── student/
         └── student_home_screen.dart        # Live OpenStreetMap view with bus marker
 firestore.rules                             # Deployed Cloud Firestore security rules
 test/
+├── admin_dashboard_test.dart               # Widget test for Admin Buses, Users, & Live Fleet
 ├── auth_service_test.dart                  # Unit tests for ID/email mapping
 ├── driver_reliability_test.dart            # Widget test for GPS upload retry & recovery
 ├── eta_calculator_test.dart                # Unit tests for BusStop & ETA calculations
@@ -124,14 +128,24 @@ test/
 * Added `test/eta_calculator_test.dart` and expanded `test/widget_test.dart` to verify offline hiding, reload button, ETA, approach banner, and returning to offline state.
 * Verified: `flutter analyze` (0 issues), `flutter test` (9/9 passed), and `firestore.rules` deployed.
 
+### Phase 8: Admin Dashboard (Built-In Web/Mobile) — **DONE**
+* Added `AdminService` interface + `FirebaseAdminService` for real-time CRUD across `users`, `id_lookups` (kept in sync automatically on add/edit/delete), `buses`, `buses/{busId}/stops`, and `live_locations`.
+* Built `AdminHomeScreen` with 3 tabs:
+  * **Buses:** Add/edit/delete buses, view Live/Offline status, assign driver UID, and manage route pickup stops via a dedicated dialog.
+  * **Users:** Role filter chips (`All`, `Students`, `Drivers`, `Admins`), add/edit/delete user profiles, assign bus & pickup stop IDs, and optionally link login email → ID in `id_lookups`.
+  * **Live Fleet:** Live overview of all buses showing Online/Offline status, coordinates, speed (km/h), and last update time.
+* Wired `AuthGate` to route `AppRole.admin` to `AdminHomeScreen`, and added the **Admin** tab to `LoginScreen`.
+* Added `test/admin_dashboard_test.dart`.
+* Verified: `flutter analyze` (0 issues), `flutter test` (10/10 passed).
+
 ---
 
-## Remaining Phases (Roadmap)
-
-### Phase 8: Web Admin Dashboard *(Next / Optional)*
-* Build a separate lightweight web admin panel (React/Next.js or Flutter Web) connected to the same `student-bus-tracker-14e79` Firebase project.
-* Allow admins to add/edit/remove students, drivers, buses, routes, and pickup stops (automatically creating matching `users` and `id_lookups` documents).
-* Update `PROJECT_PROGRESS.md` and commit verified checkpoint.
+## Remaining Phases / Optional Future Enhancements
+All 8 planned core phases are **complete**. Optional next enhancements:
+* Install Android Studio / Android SDK on `D:\Android` to build/test the APK on a real Android phone with locked-screen background GPS.
+* Add Firebase Cloud Messaging (FCM) push notifications (requires Cloud Functions / Blaze plan for automated server-side proximity triggers).
+* Add route polyline drawing on the Student map connecting ordered pickup stops.
+* Deploy Flutter Web build to Firebase Hosting (`firebase deploy --only hosting`).
 
 ---
 

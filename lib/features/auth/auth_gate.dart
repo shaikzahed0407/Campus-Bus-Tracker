@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/models/user_profile.dart';
+import '../../shared/services/admin_service.dart';
 import '../../shared/services/auth_service.dart';
 import '../../shared/services/location_service.dart';
+import '../admin/admin_home_screen.dart';
 import '../driver/driver_home_screen.dart';
 import '../student/student_home_screen.dart';
 import 'login_screen.dart';
@@ -12,10 +14,12 @@ class AuthGate extends StatelessWidget {
     super.key,
     required this.authService,
     this.locationService,
+    this.adminService,
   });
 
   final AuthService authService;
   final LocationService? locationService;
+  final AdminService? adminService;
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +45,12 @@ class AuthGate extends StatelessWidget {
               authService: authService,
               locationService: locationService,
             ),
-          AppRole.student || AppRole.admin => StudentHomeScreen(
+          AppRole.admin => AdminHomeScreen(
+              profile: profile,
+              authService: authService,
+              adminService: adminService,
+            ),
+          AppRole.student => StudentHomeScreen(
               profile: profile,
               authService: authService,
               locationService: locationService,

@@ -71,6 +71,21 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isStudent = _selectedRole == AppRole.student;
+    final idLabel = switch (_selectedRole) {
+      AppRole.student => 'University Number or Email',
+      AppRole.driver => 'Driver ID or Email',
+      AppRole.admin => 'Admin ID or Email',
+    };
+    final idHint = switch (_selectedRole) {
+      AppRole.student => 'e.g. SG25ADI000 or name@email.com',
+      AppRole.driver => 'e.g. DRV000 or name@email.com',
+      AppRole.admin => 'e.g. ADMIN01 or admin@email.com',
+    };
+    final buttonLabel = switch (_selectedRole) {
+      AppRole.student => 'Continue as Student',
+      AppRole.driver => 'Continue as Driver',
+      AppRole.admin => 'Continue as Admin',
+    };
 
     return Scaffold(
       body: SafeArea(
@@ -118,6 +133,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           label: Text('Driver'),
                           icon: Icon(Icons.badge_outlined),
                         ),
+                        ButtonSegment<AppRole>(
+                          value: AppRole.admin,
+                          label: Text('Admin'),
+                          icon: Icon(Icons.admin_panel_settings_outlined),
+                        ),
                       ],
                       selected: {_selectedRole},
                       onSelectionChanged: _isLoading
@@ -135,21 +155,21 @@ class _LoginScreenState extends State<LoginScreen> {
                       enabled: !_isLoading,
                       textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
-                        labelText: isStudent
-                            ? 'University Number or Email'
-                            : 'Driver ID or Email',
-                        hintText: isStudent
-                            ? 'e.g. U20261234 or name@email.com'
-                            : 'e.g. DRV-104 or name@email.com',
+                        labelText: idLabel,
+                        hintText: idHint,
                         prefixIcon: Icon(
-                          isStudent ? Icons.person_outline : Icons.badge_outlined,
+                          switch (_selectedRole) {
+                            AppRole.student => Icons.person_outline,
+                            AppRole.driver => Icons.badge_outlined,
+                            AppRole.admin => Icons.admin_panel_settings_outlined,
+                          },
                         ),
                       ),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
                           return isStudent
                               ? 'Enter your university number or email'
-                              : 'Enter your driver ID or email';
+                              : 'Enter your ID or email';
                         }
                         return null;
                       },
@@ -222,9 +242,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               width: 20,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : Text(
-                              isStudent ? 'Continue as Student' : 'Continue as Driver',
-                            ),
+                          : Text(buttonLabel),
                     ),
                   ],
                 ),
