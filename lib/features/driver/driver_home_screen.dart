@@ -111,10 +111,10 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       setState(() {
         _errorMessage = e.message;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = 'Unable to start the trip. Please try again.';
+        _errorMessage = 'Unable to start the trip: $e';
       });
     } finally {
       if (mounted) {
