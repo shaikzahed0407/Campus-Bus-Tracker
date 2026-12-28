@@ -26,8 +26,12 @@ abstract class AuthService {
 
 /// Converts a user-friendly ID (University Number or Driver ID)
 /// into an internal email address for Firebase Email/Password auth.
+/// If the user enters a full email address containing '@', it is used directly.
 String identifierToEmail(String identifier, AppRole role) {
   final cleaned = identifier.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+  if (cleaned.contains('@')) {
+    return cleaned;
+  }
   final domain = switch (role) {
     AppRole.student => 'students.busapp.local',
     AppRole.driver => 'drivers.busapp.local',

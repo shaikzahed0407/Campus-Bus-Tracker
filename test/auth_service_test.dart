@@ -16,5 +16,9 @@ void main() {
       identifierToEmail('ADMIN-1', AppRole.admin),
       'admin-1@admins.busapp.local',
     );
+    expect(
+      identifierToEmail(' TestStudent@gmail.com ', AppRole.student),
+      'teststudent@gmail.com',
+    );
   });
 }
