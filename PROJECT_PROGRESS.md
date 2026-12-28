@@ -16,6 +16,22 @@ A single cross-platform mobile application (built with **Flutter + Firebase**) w
 
 ## Project Structure
 ```text
+admin-web/                                  # Standalone Admin-only Web Dashboard (React + Vite + TS)
+├── package.json
+├── index.html
+├── vite.config.ts
+├── tsconfig.json
+└── src/
+    ├── firebase.ts                         # Firebase Web SDK config (student-bus-tracker-14e79)
+    ├── types.ts                            # Shared TypeScript interfaces
+    ├── adminService.ts                     # Admin auth + Firestore CRUD & live listeners
+    ├── styles.css                          # Responsive dashboard, table, & dialog styles
+    ├── main.tsx
+    ├── App.tsx                             # Live Fleet, Buses & Stops, Users views
+    └── components/
+        ├── LoginView.tsx                   # Admin-only sign-in form
+        ├── LiveFleetMap.tsx                # Live Leaflet / OpenStreetMap fleet map
+        └── ModalDialog.tsx                 # Accessible native <dialog> wrapper
 lib/
 ├── main.dart                               # App entry point & Firebase initialization
 ├── firebase_options.dart                   # Generated FlutterFire config (Android, iOS, Web)
@@ -138,14 +154,23 @@ test/
 * Added `test/admin_dashboard_test.dart`.
 * Verified: `flutter analyze` (0 issues), `flutter test` (10/10 passed).
 
+### Phase 9: Standalone Admin Web Dashboard (`admin-web/`) — **DONE**
+* Created a completely separate **React + TypeScript + Vite** Admin-only web application in `admin-web/` connected to the same `student-bus-tracker-14e79` Firebase project.
+* **Flutter app unchanged:** Kept the built-in Admin option inside the Flutter app for now (to decide later whether to remove it when packaging the Student/Driver APKs).
+* **Admin-only auth:** Accepts Admin ID (via `id_lookups`) or email + password; immediately denies and signs out non-admin accounts.
+* **Views:**
+  * **Live Fleet:** KPI cards, real-time Leaflet/OpenStreetMap fleet map with active bus markers, and responsive telemetry table.
+  * **Buses & Stops:** Add/edit/delete buses, assign driver UID, and manage ordered pickup stops in a modal dialog.
+  * **Users:** Role filter pills (`All`, `Students`, `Drivers`, `Admins`), search box, and add/edit/delete user profiles (syncs `users` and `id_lookups` together in a Firestore batch).
+
 ---
 
 ## Remaining Phases / Optional Future Enhancements
-All 8 planned core phases are **complete**. Optional next enhancements:
-* Install Android Studio / Android SDK on `D:\Android` to build/test the APK on a real Android phone with locked-screen background GPS.
+* Install Android Studio / Android SDK on `D:\Android` to build/test the Student & Driver APK on a real Android phone with locked-screen background GPS.
+* Decide whether to keep or hide the Admin option inside the Flutter mobile app.
 * Add Firebase Cloud Messaging (FCM) push notifications (requires Cloud Functions / Blaze plan for automated server-side proximity triggers).
 * Add route polyline drawing on the Student map connecting ordered pickup stops.
-* Deploy Flutter Web build to Firebase Hosting (`firebase deploy --only hosting`).
+* Deploy `admin-web/dist` to Firebase Hosting (`firebase deploy --only hosting`).
 
 ---
 
