@@ -1,0 +1,45 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function currentUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && currentUserRole() == 'admin';
+    }
+
+    function isAssignedDriver(busId) {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/buses/$(busId)).data.driverUid == request.auth.uid;
+    }
+
+    // Users: each user reads their own profile; admins manage all users.
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    // Buses: signed-in users can read; assigned driver can toggle isActive; admins manage all.
+    match /buses/{busId} {
+      allow read: if isSignedIn();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isAssignedDriver(busId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isActive'])
+      );
+    }
+
+    // Live locations: one doc per bus. Signed-in users read; assigned driver or admin updates.
+    match /live_locations/{busId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() || isAssignedDriver(busId);
+      allow delete: if isAdmin();
+    }
+  }
+}
