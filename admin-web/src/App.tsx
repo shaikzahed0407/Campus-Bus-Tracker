@@ -33,6 +33,7 @@ import { auth } from './firebase';
 import { LiveFleetMap } from './components/LiveFleetMap';
 import { LoginView } from './components/LoginView';
 import { ModalDialog } from './components/ModalDialog';
+import { StopPickerMap } from './components/StopPickerMap';
 import type { AppRole, BusInfo, BusStop, IdLookup, LiveLocation, UserProfile } from './types';
 
 type Tab = 'fleet' | 'buses' | 'users';
@@ -55,6 +56,7 @@ export function App() {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [lookups, setLookups] = useState<IdLookup[]>([]);
   const [locations, setLocations] = useState<Record<string, LiveLocation>>({});
+  const [stopsByBus, setStopsByBus] = useState<Record<string, BusStop[]>>({});
 
   const [roleFilter, setRoleFilter] = useState<AppRole | 'all'>('all');
   const [userSearch, setUserSearch] = useState('');
@@ -122,6 +124,25 @@ export function App() {
       unsubLocs();
     };
   }, [admin]);
+
+  useEffect(() => {
+    if (!admin || buses.length === 0) {
+      setStopsByBus({});
+      return;
+    }
+    const unsubs = buses.map((bus) =>
+      watchStops(
+        bus.id,
+        (stops) => {
+          setStopsByBus((prev) => ({ ...prev, [bus.id]: stops }));
+        },
+        () => {},
+      ),
+    );
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+  }, [admin, buses]);
 
   const pendingInvites = useMemo(() => {
     const activeIds = new Set(
@@ -264,7 +285,7 @@ export function App() {
                   {onlineCount} active
                 </span>
               </div>
-              <LiveFleetMap locations={locationList} />
+              <LiveFleetMap locations={locationList} stopsByBus={stopsByBus} />
             </section>
 
             <section className="card">
@@ -624,6 +645,8 @@ export function App() {
       <UserFormDialog
         open={userModalOpen}
         existing={editingUser}
+        buses={buses}
+        stopsByBus={stopsByBus}
         onClose={() => setUserModalOpen(false)}
         onSaved={(identifier) => {
           setUserModalOpen(false);
@@ -794,12 +817,16 @@ function BusFormDialog({
 function UserFormDialog({
   open,
   existing,
+  buses,
+  stopsByBus,
   onClose,
   onSaved,
   onError,
 }: {
   open: boolean;
   existing: UserProfile | null;
+  buses: BusInfo[];
+  stopsByBus: Record<string, BusStop[]>;
   onClose: () => void;
   onSaved: (identifier: string) => void;
   onError: (msg: string) => void;
@@ -812,6 +839,8 @@ function UserFormDialog({
   const [loginEmail, setLoginEmail] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const availableStops = stopsByBus[assignedBusId] ?? [];
 
   useEffect(() => {
     if (!open) return;
@@ -920,25 +949,46 @@ function UserFormDialog({
         )}
         <div className={role === 'student' ? 'form-grid' : 'field'}>
           <div className="field">
-            <label htmlFor="user-bus">Assigned Bus ID</label>
-            <input
+            <label htmlFor="user-bus">Assigned Bus</label>
+            <select
               id="user-bus"
               value={assignedBusId}
-              onChange={(e) => setAssignedBusId(e.target.value)}
-              placeholder="e.g. bus-01"
+              onChange={(e) => {
+                setAssignedBusId(e.target.value);
+                setPickupStopId('');
+              }}
               disabled={saving}
-            />
+            >
+              <option value="">— None —</option>
+              {buses.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.id} · {b.routeName}
+                </option>
+              ))}
+            </select>
           </div>
           {role === 'student' && (
             <div className="field">
-              <label htmlFor="user-stop">Pickup Stop ID</label>
-              <input
+              <label htmlFor="user-stop">Pickup Stop</label>
+              <select
                 id="user-stop"
                 value={pickupStopId}
                 onChange={(e) => setPickupStopId(e.target.value)}
-                placeholder="e.g. stop-1"
-                disabled={saving}
-              />
+                disabled={saving || !assignedBusId}
+              >
+                <option value="">
+                  {!assignedBusId
+                    ? 'Select a bus first'
+                    : availableStops.length === 0
+                      ? 'No stops added yet'
+                      : '— Select stop —'}
+                </option>
+                {availableStops.map((stop) => (
+                  <option key={stop.id} value={stop.id}>
+                    {stop.order}. {stop.name} ({stop.id})
+                  </option>
+                ))}
+              </select>
             </div>
           )}
         </div>
@@ -970,6 +1020,7 @@ function StopsDialog({
   onError: (msg: string) => void;
 }) {
   const [stops, setStops] = useState<BusStop[]>([]);
+  const [editingStopId, setEditingStopId] = useState<string | null>(null);
   const [stopId, setStopId] = useState('');
   const [name, setName] = useState('');
   const [lat, setLat] = useState('');
@@ -980,32 +1031,57 @@ function StopsDialog({
   useEffect(() => {
     if (!bus) {
       setStops([]);
+      setEditingStopId(null);
       return;
     }
     return watchStops(bus.id, setStops, (err) => onError(err.message));
   }, [bus, onError]);
 
-  async function handleAddStop(e: FormEvent) {
+  const parsedLat = Number(lat);
+  const parsedLng = Number(lng);
+  const selectedPoint =
+    lat !== '' && lng !== '' && Number.isFinite(parsedLat) && Number.isFinite(parsedLng)
+      ? { lat: parsedLat, lng: parsedLng }
+      : null;
+
+  function resetForm(nextOrder?: number) {
+    setEditingStopId(null);
+    setStopId('');
+    setName('');
+    setLat('');
+    setLng('');
+    setOrder(String(nextOrder ?? stops.length + 1));
+  }
+
+  function startEditStop(stop: BusStop) {
+    setEditingStopId(stop.id);
+    setStopId(stop.id);
+    setName(stop.name);
+    setLat(stop.latitude.toFixed(6));
+    setLng(stop.longitude.toFixed(6));
+    setOrder(String(stop.order));
+  }
+
+  async function handleSaveStop(e: FormEvent) {
     e.preventDefault();
     if (!bus) return;
     setSaving(true);
     try {
       const nextOrder = Number(order);
+      const idToSave =
+        editingStopId ??
+        (stopId.trim() || `stop-${stops.length + 1}`);
       await upsertStop({
-        id: stopId.trim(),
+        id: idToSave,
         busId: bus.id,
         name: name.trim(),
         latitude: Number(lat),
         longitude: Number(lng),
         order: nextOrder,
       });
-      setStopId('');
-      setName('');
-      setLat('');
-      setLng('');
-      setOrder(String(nextOrder + 1));
+      resetForm(nextOrder + 1);
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to add stop.');
+      onError(err instanceof Error ? err.message : 'Failed to save stop.');
     } finally {
       setSaving(false);
     }
@@ -1017,6 +1093,25 @@ function StopsDialog({
       title={bus ? `Pickup Stops · ${bus.id}` : 'Pickup Stops'}
       onClose={onClose}
     >
+      <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+        Click anywhere on the map to place or move a pickup stop pin. Click an orange stop to edit it.
+      </p>
+
+      {bus && (
+        <StopPickerMap
+          stops={stops}
+          selectedPoint={selectedPoint}
+          onPickPoint={(pt) => {
+            setLat(pt.lat.toFixed(6));
+            setLng(pt.lng.toFixed(6));
+            if (!editingStopId && !stopId.trim()) {
+              setStopId(`stop-${stops.length + 1}`);
+            }
+          }}
+          onSelectStop={startEditStop}
+        />
+      )}
+
       <div className="stops-list">
         {stops.length === 0 ? (
           <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
@@ -1034,20 +1129,30 @@ function StopsDialog({
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn btn-icon danger"
-                aria-label={`Delete stop ${stop.name}`}
-                onClick={() => bus && void deleteStop(bus.id, stop.id)}
-              >
-                <Trash2 size={16} />
-              </button>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  aria-label={`Edit stop ${stop.name}`}
+                  onClick={() => startEditStop(stop)}
+                >
+                  <Pencil size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-icon danger"
+                  aria-label={`Delete stop ${stop.name}`}
+                  onClick={() => bus && void deleteStop(bus.id, stop.id)}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
             </div>
           ))
         )}
       </div>
 
-      <form className="form-stack" onSubmit={handleAddStop}>
+      <form className="form-stack" onSubmit={handleSaveStop}>
         <div className="form-grid">
           <div className="field">
             <label htmlFor="stop-id">Stop ID</label>
@@ -1055,7 +1160,8 @@ function StopsDialog({
               id="stop-id"
               value={stopId}
               onChange={(e) => setStopId(e.target.value)}
-              placeholder="stop-1"
+              placeholder={`stop-${stops.length + 1}`}
+              disabled={Boolean(editingStopId)}
               required
             />
           </div>
@@ -1090,6 +1196,7 @@ function StopsDialog({
               step="any"
               value={lat}
               onChange={(e) => setLat(e.target.value)}
+              placeholder="Click map"
               required
             />
           </div>
@@ -1101,16 +1208,22 @@ function StopsDialog({
               step="any"
               value={lng}
               onChange={(e) => setLng(e.target.value)}
+              placeholder="Click map"
               required
             />
           </div>
         </div>
         <div className="dialog-actions">
+          {editingStopId && (
+            <button type="button" className="btn" onClick={() => resetForm()}>
+              Cancel Edit
+            </button>
+          )}
           <button type="button" className="btn" onClick={onClose}>
             Close
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Adding...' : 'Add Stop'}
+            {saving ? 'Saving...' : editingStopId ? 'Update Stop' : 'Add Stop'}
           </button>
         </div>
       </form>

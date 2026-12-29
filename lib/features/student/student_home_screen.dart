@@ -9,7 +9,9 @@ import '../../shared/models/live_location.dart';
 import '../../shared/models/user_profile.dart';
 import '../../shared/services/auth_service.dart';
 import '../../shared/services/location_service.dart';
+import '../../shared/services/routing_service.dart';
 import '../../shared/utils/eta_calculator.dart';
+import '../../shared/widgets/account_menu_button.dart';
 
 class StudentHomeScreen extends StatefulWidget {
   const StudentHomeScreen({
@@ -17,11 +19,13 @@ class StudentHomeScreen extends StatefulWidget {
     required this.profile,
     required this.authService,
     this.locationService,
+    this.routingService,
   });
 
   final UserProfile profile;
   final AuthService authService;
   final LocationService? locationService;
+  final RoutingService? routingService;
 
   @override
   State<StudentHomeScreen> createState() => _StudentHomeScreenState();
@@ -32,6 +36,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   final MapController _mapController = MapController();
   late final LocationService _locationService;
+  late final RoutingService _routingService;
+  late final bool _ownsRoutingService;
 
   StreamSubscription<LiveLocation?>? _locationSub;
   StreamSubscription<List<BusStop>>? _stopsSub;
@@ -39,9 +45,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   LiveLocation? _location;
   List<BusStop> _stops = const [];
+  List<LatLng> _routePoints = const [];
   Object? _streamError;
   bool _isReloading = false;
   bool _mapReady = false;
+  bool _autoFollow = true;
+  bool _showApproachAlerts = true;
   LatLng? _lastCenteredLatLng;
   LatLng? _pendingCenterLatLng;
 
@@ -49,6 +58,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   void initState() {
     super.initState();
     _locationService = widget.locationService ?? FirebaseLocationService();
+    _ownsRoutingService = widget.routingService == null;
+    _routingService = widget.routingService ?? RoutingService();
     _subscribeToBus();
     _startAutoCenterTimer();
   }
@@ -67,6 +78,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     _locationSub?.cancel();
     _stopsSub?.cancel();
     _mapController.dispose();
+    if (_ownsRoutingService) {
+      _routingService.dispose();
+    }
     super.dispose();
   }
 
@@ -78,14 +92,37 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   void _startAutoCenterTimer() {
     _autoCenterTimer?.cancel();
     _autoCenterTimer = Timer.periodic(_autoCenterInterval, (_) {
-      if (!mounted) return;
+      if (!mounted || !_autoFollow) return;
       final location = _location;
-      if (location == null || !location.isOnline || !_hasValidCoordinates(location)) {
+      if (location == null ||
+          !location.isOnline ||
+          !_hasValidCoordinates(location)) {
         return;
       }
       final target = LatLng(location.latitude, location.longitude);
       _centerMapOn(target, onlyIfMoved: true);
     });
+  }
+
+  Future<void> _refreshRoute() async {
+    final location = _location;
+    if (location == null ||
+        !location.isOnline ||
+        !_hasValidCoordinates(location) ||
+        _stops.isEmpty) {
+      if (mounted && _routePoints.isNotEmpty) {
+        setState(() => _routePoints = const []);
+      }
+      return;
+    }
+
+    final waypoints = <LatLng>[
+      LatLng(location.latitude, location.longitude),
+      ..._stops.map((s) => LatLng(s.latitude, s.longitude)),
+    ];
+    final points = await _routingService.getRoadRoute(waypoints);
+    if (!mounted) return;
+    setState(() => _routePoints = points);
   }
 
   void _subscribeToBus() {
@@ -116,10 +153,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             _mapReady = false;
             _lastCenteredLatLng = null;
           }
+          _refreshRoute();
         } else {
           _mapReady = false;
           _pendingCenterLatLng = null;
           _lastCenteredLatLng = null;
+          _routePoints = const [];
         }
       },
       onError: (Object error) {
@@ -137,10 +176,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         setState(() {
           _stops = stops;
         });
+        _refreshRoute();
       },
-      onError: (_) {
-        // Stops are optional; keep live tracking running even if none exist.
-      },
+      onError: (_) {},
     );
   }
 
@@ -157,6 +195,90 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         });
       }
     });
+  }
+
+  Future<void> _showAssignedBusDialog() async {
+    final busId = _busId;
+    final assignedStop = _stops
+        .where((s) => s.id == widget.profile.pickupStopId)
+        .firstOrNull;
+    final busInfo =
+        busId == null ? null : await _locationService.getBusInfo(busId);
+    if (!mounted) return;
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Assigned Bus Details'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Bus ID: ${busId ?? 'Not assigned'}'),
+            if (busInfo != null) ...[
+              const SizedBox(height: 6),
+              Text('Route: ${busInfo.routeName}'),
+              const SizedBox(height: 6),
+              Text('Plate Number: ${busInfo.plateNumber}'),
+              const SizedBox(height: 6),
+              Text('Status: ${busInfo.isActive ? 'Live' : 'Offline'}'),
+            ],
+            const SizedBox(height: 6),
+            Text(
+              'Pickup Stop: ${assignedStop?.name ?? widget.profile.pickupStopId ?? 'Not assigned'}',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openSettingsDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Student Settings'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Auto-follow bus on map'),
+                subtitle: const Text('Re-center every 4 seconds while live'),
+                value: _autoFollow,
+                onChanged: (value) {
+                  setState(() => _autoFollow = value);
+                  setDialogState(() {});
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Approach alerts'),
+                subtitle: const Text('Show banner when bus is within 1 km'),
+                value: _showApproachAlerts,
+                onChanged: (value) {
+                  setState(() => _showApproachAlerts = value);
+                  setDialogState(() {});
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _centerMapOn(LatLng target, {bool onlyIfMoved = false}) {
@@ -226,15 +348,30 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       appBar: AppBar(
         title: const Text('Student Bus Tracker'),
         actions: [
-          IconButton(
-            tooltip: 'Reload bus status',
-            onPressed: busId == null || _isReloading ? null : _reloadBusStatus,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          IconButton(
-            tooltip: 'Logout',
-            onPressed: widget.authService.signOut,
-            icon: const Icon(Icons.logout_rounded),
+          AccountMenuButton(
+            profile: widget.profile,
+            onLogout: widget.authService.signOut,
+            extraActions: [
+              AccountMenuAction(
+                value: 'bus',
+                label: 'Assigned Bus',
+                icon: Icons.directions_bus_outlined,
+                onSelected: _showAssignedBusDialog,
+              ),
+              if (busId != null)
+                AccountMenuAction(
+                  value: 'reload',
+                  label: 'Reload Bus Status',
+                  icon: Icons.refresh_rounded,
+                  onSelected: _reloadBusStatus,
+                ),
+              AccountMenuAction(
+                value: 'settings',
+                label: 'Settings',
+                icon: Icons.settings_outlined,
+                onSelected: _openSettingsDialog,
+              ),
+            ],
           ),
         ],
       ),
@@ -252,7 +389,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                       busLabel: busLabel,
                       isOnline: isOnline,
                     ),
-                    if (eta != null && (eta.isApproaching || eta.hasArrived)) ...[
+                    if (_showApproachAlerts &&
+                        eta != null &&
+                        (eta.isApproaching || eta.hasArrived)) ...[
                       const SizedBox(height: 12),
                       _buildApproachAlertBanner(theme, eta),
                     ],
@@ -459,7 +598,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       );
     }
 
-    // Turn off / hide the map whenever the bus is offline or has no valid GPS yet.
     if (!isOnline || !_hasValidCoordinates(location)) {
       return Card(
         child: Center(
@@ -516,10 +654,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       final isAssigned = stop.id == widget.profile.pickupStopId;
       return Marker(
         point: LatLng(stop.latitude, stop.longitude),
-        width: isAssigned ? 40 : 32,
-        height: isAssigned ? 40 : 32,
+        width: isAssigned ? 40 : 34,
+        height: isAssigned ? 40 : 34,
         child: Tooltip(
-          message: stop.name,
+          message: '${stop.order}. ${stop.name}',
           child: Container(
             decoration: BoxDecoration(
               color: isAssigned
@@ -568,6 +706,16 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.studentbustracker.bus_tracker',
               ),
+              if (_routePoints.length >= 2)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: _routePoints,
+                      strokeWidth: 4.5,
+                      color: theme.colorScheme.primary.withValues(alpha: 0.8),
+                    ),
+                  ],
+                ),
               MarkerLayer(
                 markers: [
                   ...stopMarkers,

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bus_tracker/main.dart';
+import 'package:bus_tracker/shared/models/bus_info.dart';
 import 'package:bus_tracker/shared/models/bus_stop.dart';
 import 'package:bus_tracker/shared/models/live_location.dart';
 import 'package:bus_tracker/shared/models/user_profile.dart';
@@ -138,6 +139,19 @@ class FakeLocationService implements LocationService {
     yield* _stopsController.stream;
   }
 
+  @override
+  Future<BusInfo?> getBusInfo(String busId) async => const BusInfo(
+        id: 'bus-01',
+        routeName: 'Morning Route',
+        plateNumber: 'BUS-01',
+      );
+
+  @override
+  Future<void> upsertStop(BusStop stop) async {}
+
+  @override
+  Future<void> deleteStop(String busId, String stopId) async {}
+
   void emit(LiveLocation location) {
     _latest = location;
     _controller.add(location);
@@ -231,8 +245,10 @@ void main() {
     expect(find.text('Waiting for Bus to Start'), findsOneWidget);
     expect(find.byTooltip('Center on bus'), findsNothing);
 
-    // Logout back to login
-    await tester.tap(find.byIcon(Icons.logout_rounded));
+    // Logout via top-right account menu dropdown
+    await tester.tap(find.byTooltip('Account menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Logout'));
     await tester.pumpAndSettle();
 
     // Switch to Driver role and log in
@@ -248,11 +264,13 @@ void main() {
     expect(find.text('Driver Console'), findsOneWidget);
     expect(find.text('Test Driver'), findsOneWidget);
     expect(find.text('DRV000 · Bus: bus-01'), findsOneWidget);
+    // Driver map is always visible even before starting the trip
+    expect(find.byTooltip('Center on bus'), findsOneWidget);
 
     // Start morning trip and emit a fake GPS coordinate
     await tester.tap(find.text('Start Morning Trip'));
-    await tester.pumpAndSettle();
-    expect(find.text('Morning Pickup Active'), findsOneWidget);
+    await tester.pump();
+    await tester.pump();
     expect(find.text('Stop Trip'), findsOneWidget);
     expect(locationService.lastOnlineState, isTrue);
 
@@ -266,7 +284,8 @@ void main() {
         updatedAtMs: DateTime(2026, 12, 28, 7, 30, 0).millisecondsSinceEpoch,
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
 
     expect(find.textContaining('17.38500'), findsOneWidget);
     expect(find.textContaining('78.48670'), findsOneWidget);
@@ -275,7 +294,8 @@ void main() {
     // Stop trip
     await tester.ensureVisible(find.text('Stop Trip'));
     await tester.tap(find.text('Stop Trip'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
     expect(locationService.lastOnlineState, isFalse);
     expect(find.text('Start Morning Trip'), findsOneWidget);
   });

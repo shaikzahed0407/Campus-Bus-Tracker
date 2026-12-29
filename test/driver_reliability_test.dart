@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bus_tracker/features/driver/driver_home_screen.dart';
+import 'package:bus_tracker/shared/models/bus_info.dart';
 import 'package:bus_tracker/shared/models/bus_stop.dart';
 import 'package:bus_tracker/shared/models/live_location.dart';
 import 'package:bus_tracker/shared/models/user_profile.dart';
@@ -62,6 +63,15 @@ class _FlakyLocationService implements LocationService {
   @override
   Stream<List<BusStop>> watchBusStops(String busId) => const Stream.empty();
 
+  @override
+  Future<BusInfo?> getBusInfo(String busId) async => null;
+
+  @override
+  Future<void> upsertStop(BusStop stop) async {}
+
+  @override
+  Future<void> deleteStop(String busId, String stopId) async {}
+
   void emit(LiveLocation location) => _controller.add(location);
 
   Future<void> dispose() => _controller.close();
@@ -90,7 +100,8 @@ void main() {
     );
 
     await tester.tap(find.text('Start Morning Trip'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
 
     final firstLoc = LiveLocation(
       busId: 'bus-01',
@@ -125,6 +136,7 @@ void main() {
     // Stop trip cleanly to cancel any pending timers
     await tester.ensureVisible(find.text('Stop Trip'));
     await tester.tap(find.text('Stop Trip'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
   });
 }

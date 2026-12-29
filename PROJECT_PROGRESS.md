@@ -163,11 +163,25 @@ test/
   * **Buses & Stops:** Add/edit/delete buses, assign driver UID, and manage ordered pickup stops in a modal dialog.
   * **Users:** Role filter pills (`All`, `Students`, `Drivers`, `Admins`), search box, and add/edit/delete user profiles (syncs `users` and `id_lookups` together in a Firestore batch).
 
-### Phase 10: Invite-Only Account Activation & Duplicate Prevention — **DONE** (`9c36e12`)
+### Phase 11: Map Stop Picker, Road-Following Routes & Account Menu — **DONE**
+* **Firestore Rules (`firestore.rules`):** Deployed update allowing assigned drivers (`isAssignedDriver(busId)`) to **add, edit, and delete** pickup stops on their own bus (`buses/{busId}/stops/{stopId}`).
+* **Real Road-Following Routing:** Added `RoutingService` (Flutter) and `routing.ts` (`admin-web`) using the free public **OSRM** driving route API with caching and automatic straight-line fallback when offline.
+* **Driver Console (Flutter):**
+  * **Always-on Live Map:** Shows pickup stops with order badges, live bus marker, and road-following route path even before starting the trip.
+  * **Manage Pickup Spots (`ManageStopsScreen`):** Tap anywhere on the map to add/edit/delete pickup stops directly on the bus route.
+* **Student Screen (Flutter):** Displays road-following route path from the bus through the pickup stops, respects **Auto-follow** and **Approach Alerts** toggles from **Settings**.
+* **Top-Right Account Menu Dropdown (`AccountMenuButton`):** Replaced the single logout button with a dropdown containing user info, **Manage Pickup Spots** (driver), **Assigned Bus Details** & **Reload Bus Status** (student), **Settings**, **About**, and **Logout**.
+* **Admin Web Dashboard (`admin-web`):**
+  * Added **StopPickerMap** (Leaflet click-on-map add/edit/delete stop picker) inside the Stops modal.
+  * Converted **Assigned Bus** and **Pickup Stop** in the Add/Edit User modal into dropdowns auto-populated from saved buses & stops.
+  * Added pickup stop markers and **road-following route polylines** to the **Live Fleet** map.
+* Verified: `firestore.rules` deployed, `flutter analyze` (0 issues), `flutter test` (10/10 passed), and `admin-web` `npm run build` (0 errors).
 * **Admin Pre-Registration (`admin-web`):** Admins pre-register users **without an email or Firebase Auth UID** using only **Role**, **University No. / Driver ID**, **Full Name**, **Assigned Bus ID**, and **Pickup Stop ID** *(shown only for students)*. Duplicate IDs (and emails on edits) are blocked across `id_lookups` and `users`. Pending invites appear in **Pending Activation** inside the **Users** tab.
 * **Self Sign-Up (Flutter App & `admin-web`):** First-time users tap **"First time? Create Account"**, enter their pre-registered ID, and **choose their own email & password**. An atomic Firestore batch creates `users/{uid}` and claims `id_lookups/{ID}` (`email`, `claimed: true`, `uid`) so nobody else can reuse that ID and future logins work with **either ID or email**. Duplicate emails are blocked by Firebase Auth.
 * **Firestore Rules (`firestore.rules`):** Deployed `isUnclaimedLookup()` checks so users can only create their own `users/{uid}` profile and claim their `id_lookups/{ID}` entry **once** if it is unclaimed and matches their role. Existing accounts (`SG25ADI000`, `DRV000`, `ADMIN01`) are protected.
 * Verified: `flutter analyze` (0 issues), `flutter test` (10/10 passed), `admin-web` `npm run build` (0 errors), and `firestore.rules` deployed.
+
+### Phase 10: Invite-Only Account Activation & Duplicate Prevention — **DONE** (`9c36e12`, `079e9ca`)
 
 ---
 

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../models/bus_info.dart';
 import '../models/bus_stop.dart';
 import '../models/live_location.dart';
 
@@ -26,6 +27,12 @@ abstract class LocationService {
   Stream<LiveLocation?> watchBusLocation(String busId);
 
   Stream<List<BusStop>> watchBusStops(String busId);
+
+  Future<BusInfo?> getBusInfo(String busId);
+
+  Future<void> upsertStop(BusStop stop);
+
+  Future<void> deleteStop(String busId, String stopId);
 }
 
 class FirebaseLocationService implements LocationService {
@@ -168,5 +175,35 @@ class FirebaseLocationService implements LocationService {
           .map((doc) => BusStop.fromMap(doc.data(), id: doc.id, busId: busId))
           .toList();
     });
+  }
+
+  @override
+  Future<BusInfo?> getBusInfo(String busId) async {
+    final doc = await _firestore.collection('buses').doc(busId).get();
+    final data = doc.data();
+    if (!doc.exists || data == null) {
+      return null;
+    }
+    return BusInfo.fromMap(data, id: doc.id);
+  }
+
+  @override
+  Future<void> upsertStop(BusStop stop) {
+    return _firestore
+        .collection('buses')
+        .doc(stop.busId)
+        .collection('stops')
+        .doc(stop.id)
+        .set(stop.toMap(), SetOptions(merge: true));
+  }
+
+  @override
+  Future<void> deleteStop(String busId, String stopId) {
+    return _firestore
+        .collection('buses')
+        .doc(busId)
+        .collection('stops')
+        .doc(stopId)
+        .delete();
   }
 }

@@ -1,11 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/models/bus_stop.dart';
 import '../../shared/models/live_location.dart';
 import '../../shared/models/user_profile.dart';
 import '../../shared/services/auth_service.dart';
 import '../../shared/services/location_service.dart';
+import '../../shared/services/routing_service.dart';
+import '../../shared/widgets/account_menu_button.dart';
+import 'manage_stops_screen.dart';
 
 class DriverHomeScreen extends StatefulWidget {
   const DriverHomeScreen({
@@ -13,11 +19,13 @@ class DriverHomeScreen extends StatefulWidget {
     required this.profile,
     required this.authService,
     this.locationService,
+    this.routingService,
   });
 
   final UserProfile profile;
   final AuthService authService;
   final LocationService? locationService;
+  final RoutingService? routingService;
 
   @override
   State<DriverHomeScreen> createState() => _DriverHomeScreenState();
@@ -25,17 +33,29 @@ class DriverHomeScreen extends StatefulWidget {
 
 class _DriverHomeScreenState extends State<DriverHomeScreen> {
   static const _minPublishInterval = Duration(seconds: 3);
+  static const _autoCenterInterval = Duration(seconds: 4);
 
+  final MapController _mapController = MapController();
   late final LocationService _locationService;
+  late final RoutingService _routingService;
+  late final bool _ownsRoutingService;
+
   StreamSubscription<LiveLocation>? _locationSub;
+  StreamSubscription<List<BusStop>>? _stopsSub;
   Timer? _retryTimer;
+  Timer? _autoCenterTimer;
   DateTime? _lastPublishAt;
   LiveLocation? _lastLocation;
   LiveLocation? _pendingLocation;
+  List<BusStop> _stops = const [];
+  List<LatLng> _routePoints = const [];
 
   bool _isTripActive = false;
   bool _isBusy = false;
   bool _isUploading = false;
+  bool _autoFollow = true;
+  bool _mapReady = false;
+  LatLng? _lastCenteredLatLng;
   int _consecutiveUploadFailures = 0;
   int? _lastSyncedAtMs;
   String? _errorMessage;
@@ -44,18 +64,150 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   void initState() {
     super.initState();
     _locationService = widget.locationService ?? FirebaseLocationService();
+    _ownsRoutingService = widget.routingService == null;
+    _routingService = widget.routingService ?? RoutingService();
+    _subscribeStops();
+    _startAutoCenterTimer();
   }
 
   @override
   void dispose() {
+    _autoCenterTimer?.cancel();
     _retryTimer?.cancel();
     _locationSub?.cancel();
+    _stopsSub?.cancel();
+    _mapController.dispose();
+    if (_ownsRoutingService) {
+      _routingService.dispose();
+    }
     super.dispose();
   }
 
   String? get _busId {
     final id = widget.profile.assignedBusId?.trim();
     return (id == null || id.isEmpty) ? null : id;
+  }
+
+  void _subscribeStops() {
+    _stopsSub?.cancel();
+    final busId = _busId;
+    if (busId == null) return;
+    _stopsSub = _locationService.watchBusStops(busId).listen((stops) {
+      if (!mounted) return;
+      setState(() {
+        _stops = stops;
+      });
+      _refreshRoute();
+    });
+  }
+
+  void _startAutoCenterTimer() {
+    _autoCenterTimer?.cancel();
+    _autoCenterTimer = Timer.periodic(_autoCenterInterval, (_) {
+      if (!mounted || !_autoFollow || !_mapReady) return;
+      final loc = _lastLocation;
+      if (loc == null || (loc.latitude == 0 && loc.longitude == 0)) return;
+      final target = LatLng(loc.latitude, loc.longitude);
+      _centerMapOn(target, onlyIfMoved: true);
+    });
+  }
+
+  Future<void> _refreshRoute() async {
+    final waypoints = <LatLng>[];
+    final loc = _lastLocation;
+    if (loc != null && (loc.latitude != 0 || loc.longitude != 0)) {
+      waypoints.add(LatLng(loc.latitude, loc.longitude));
+    }
+    for (final stop in _stops) {
+      waypoints.add(LatLng(stop.latitude, stop.longitude));
+    }
+    if (waypoints.length < 2) {
+      if (mounted && _routePoints.isNotEmpty) {
+        setState(() => _routePoints = const []);
+      }
+      return;
+    }
+
+    final points = await _routingService.getRoadRoute(waypoints);
+    if (!mounted) return;
+    setState(() => _routePoints = points);
+  }
+
+  void _centerMapOn(LatLng target, {bool onlyIfMoved = false}) {
+    if (!_mapReady) return;
+    if (onlyIfMoved && _lastCenteredLatLng != null) {
+      final moved = (_lastCenteredLatLng!.latitude - target.latitude).abs() > 1e-6 ||
+          (_lastCenteredLatLng!.longitude - target.longitude).abs() > 1e-6;
+      if (!moved) return;
+    }
+    try {
+      _mapController.move(target, _mapController.camera.zoom);
+      _lastCenteredLatLng = target;
+    } catch (_) {}
+  }
+
+  LatLng get _initialMapCenter {
+    final loc = _lastLocation;
+    if (loc != null && (loc.latitude != 0 || loc.longitude != 0)) {
+      return LatLng(loc.latitude, loc.longitude);
+    }
+    if (_stops.isNotEmpty) {
+      return LatLng(_stops.first.latitude, _stops.first.longitude);
+    }
+    return const LatLng(17.385, 78.4867);
+  }
+
+  Future<void> _openManageStops() async {
+    final busId = _busId;
+    if (busId == null) {
+      setState(() {
+        _errorMessage =
+            'No bus is assigned to your account. Ask your admin to assign one.';
+      });
+      return;
+    }
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ManageStopsScreen(
+          busId: busId,
+          locationService: _locationService,
+          initialCenter: _initialMapCenter,
+        ),
+      ),
+    );
+  }
+
+  void _openSettingsDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Driver Settings'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Auto-follow bus on map'),
+                subtitle: const Text('Re-center every 4 seconds while moving'),
+                value: _autoFollow,
+                onChanged: (value) {
+                  setState(() => _autoFollow = value);
+                  setDialogState(() {});
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _startTrip() async {
@@ -96,6 +248,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
               _consecutiveUploadFailures == 0;
           if (!shouldThrottle) {
             _uploadPendingLocation();
+            _refreshRoute();
           }
         },
         onError: (_) {
@@ -221,15 +374,31 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     final theme = Theme.of(context);
     final busLabel = _busId != null ? 'Bus: $_busId' : 'Bus: Not assigned yet';
     final loc = _lastLocation;
+    final hasBusPos = loc != null && (loc.latitude != 0 || loc.longitude != 0);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Driver Console'),
         actions: [
-          IconButton(
-            tooltip: 'Logout',
-            onPressed: _isBusy ? null : _handleLogout,
-            icon: const Icon(Icons.logout_rounded),
+          AccountMenuButton(
+            profile: widget.profile,
+            onLogout: () {
+              if (!_isBusy) _handleLogout();
+            },
+            extraActions: [
+              AccountMenuAction(
+                value: 'stops',
+                label: 'Manage Pickup Spots',
+                icon: Icons.pin_drop_outlined,
+                onSelected: _openManageStops,
+              ),
+              AccountMenuAction(
+                value: 'settings',
+                label: 'Settings',
+                icon: Icons.settings_outlined,
+                onSelected: _openSettingsDialog,
+              ),
+            ],
           ),
         ],
       ),
@@ -241,7 +410,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
             children: [
               Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(14),
                   child: Row(
                     children: [
                       CircleAvatar(
@@ -255,7 +424,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                               : theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(width: 14),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -268,10 +437,9 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            const SizedBox(height: 2),
                             Text(
                               '${widget.profile.identifier} · $busLabel',
-                              style: theme.textTheme.bodyMedium?.copyWith(
+                              style: theme.textTheme.bodySmall?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
                             ),
@@ -293,128 +461,210 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               Expanded(
                 child: Card(
-                  child: Center(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
+                    children: [
+                      FlutterMap(
+                        mapController: _mapController,
+                        options: MapOptions(
+                          initialCenter: _initialMapCenter,
+                          initialZoom: 14.5,
+                          onMapReady: () {
+                            _mapReady = true;
+                            _lastCenteredLatLng = _initialMapCenter;
+                          },
+                        ),
                         children: [
-                        Icon(
-                          _isTripActive
-                              ? Icons.gps_fixed_rounded
-                              : Icons.gps_off_rounded,
-                          size: 64,
-                          color: _isTripActive
-                              ? Colors.green.shade700
-                              : theme.colorScheme.outline,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          _isTripActive
-                              ? 'Morning Pickup Active'
-                              : 'Ready to Start Morning Pickup',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
+                          TileLayer(
+                            urlTemplate:
+                                'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                            userAgentPackageName:
+                                'com.studentbustracker.bus_tracker',
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          _isTripActive
-                              ? 'Sharing live GPS updates to students every few seconds.'
-                              : 'Tap below to start broadcasting your live bus location.',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        if (loc != null) ...[
-                          const SizedBox(height: 20),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.surfaceContainerLowest,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: theme.colorScheme.outlineVariant,
-                              ),
-                            ),
-                            child: Column(
-                              children: [
-                                Text(
-                                  'Lat: ${loc.latitude.toStringAsFixed(5)}   '
-                                  'Lng: ${loc.longitude.toStringAsFixed(5)}',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Speed: ${(loc.speedMps * 3.6).toStringAsFixed(1)} km/h · '
-                                  '${_lastSyncedAtMs != null ? 'Synced ${_formatUpdatedAt(_lastSyncedAtMs!)}' : 'Updated ${_formatUpdatedAt(loc.updatedAtMs)}'}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
+                          if (_routePoints.length >= 2)
+                            PolylineLayer(
+                              polylines: [
+                                Polyline(
+                                  points: _routePoints,
+                                  strokeWidth: 4.5,
+                                  color: theme.colorScheme.primary
+                                      .withValues(alpha: 0.8),
                                 ),
                               ],
                             ),
+                          MarkerLayer(
+                            markers: [
+                              ..._stops.map(
+                                (stop) => Marker(
+                                  point: LatLng(stop.latitude, stop.longitude),
+                                  width: 36,
+                                  height: 36,
+                                  child: Tooltip(
+                                    message: '${stop.order}. ${stop.name}',
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: Colors.orange.shade700,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          '${stop.order}',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (hasBusPos)
+                                Marker(
+                                  point: LatLng(loc.latitude, loc.longitude),
+                                  width: 48,
+                                  height: 48,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: _isTripActive
+                                          ? Colors.green.shade700
+                                          : theme.colorScheme.outline,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 3,
+                                      ),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Colors.black26,
+                                          blurRadius: 6,
+                                          offset: Offset(0, 2),
+                                        ),
+                                      ],
+                                    ),
+                                    child: const Icon(
+                                      Icons.directions_bus_rounded,
+                                      color: Colors.white,
+                                      size: 24,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
-                        if (_errorMessage != null) ...[
-                          const SizedBox(height: 16),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.errorContainer,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              _errorMessage!,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onErrorContainer,
+                      ),
+                      Positioned(
+                        top: 12,
+                        right: 12,
+                        child: FloatingActionButton.small(
+                          heroTag: 'driver-center',
+                          tooltip: 'Center on bus',
+                          onPressed: hasBusPos
+                              ? () => _centerMapOn(
+                                    LatLng(loc.latitude, loc.longitude),
+                                  )
+                              : () => _centerMapOn(_initialMapCenter),
+                          child: const Icon(Icons.my_location_rounded),
+                        ),
+                      ),
+                      if (hasBusPos)
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          bottom: 12,
+                          child: Material(
+                            elevation: 2,
+                            borderRadius: BorderRadius.circular(12),
+                            color: Colors.white.withValues(alpha: 0.95),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Lat: ${loc.latitude.toStringAsFixed(5)}   '
+                                    'Lng: ${loc.longitude.toStringAsFixed(5)}',
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Speed: ${(loc.speedMps * 3.6).toStringAsFixed(1)} km/h · '
+                                    '${_lastSyncedAtMs != null ? 'Synced ${_formatUpdatedAt(_lastSyncedAtMs!)}' : 'Updated ${_formatUpdatedAt(loc.updatedAtMs)}'}',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        ],
-                        const SizedBox(height: 24),
-                        FilledButton.icon(
-                          onPressed: _isBusy
-                              ? null
-                              : (_isTripActive ? _stopTrip : _startTrip),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _isTripActive
-                                ? theme.colorScheme.error
-                                : theme.colorScheme.primary,
-                          ),
-                          icon: _isBusy
-                              ? const SizedBox(
-                                  height: 18,
-                                  width: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Icon(
-                                  _isTripActive
-                                      ? Icons.stop_circle_outlined
-                                      : Icons.play_arrow_rounded,
-                                ),
-                          label: Text(
-                            _isTripActive ? 'Stop Trip' : 'Start Morning Trip',
-                          ),
                         ),
-                      ],
-                    ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.errorContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    _errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onErrorContainer,
                     ),
                   ),
                 ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _isBusy
+                          ? null
+                          : (_isTripActive ? _stopTrip : _startTrip),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _isTripActive
+                            ? theme.colorScheme.error
+                            : theme.colorScheme.primary,
+                      ),
+                      icon: _isBusy
+                          ? const SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              _isTripActive
+                                  ? Icons.stop_circle_outlined
+                                  : Icons.play_arrow_rounded,
+                            ),
+                      label: Text(
+                        _isTripActive
+                            ? 'Stop Trip'
+                            : 'Start Morning Trip',
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

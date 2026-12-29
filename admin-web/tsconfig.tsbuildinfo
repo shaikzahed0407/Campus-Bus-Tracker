@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/adminservice.ts","./src/firebase.ts","./src/main.tsx","./src/types.ts","./src/components/livefleetmap.tsx","./src/components/loginview.tsx","./src/components/modaldialog.tsx"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/adminservice.ts","./src/firebase.ts","./src/main.tsx","./src/routing.ts","./src/types.ts","./src/components/livefleetmap.tsx","./src/components/loginview.tsx","./src/components/modaldialog.tsx","./src/components/stoppickermap.tsx"],"version":"5.9.3"}
