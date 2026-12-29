@@ -163,7 +163,13 @@ test/
   * **Buses & Stops:** Add/edit/delete buses, assign driver UID, and manage ordered pickup stops in a modal dialog.
   * **Users:** Role filter pills (`All`, `Students`, `Drivers`, `Admins`), search box, and add/edit/delete user profiles (syncs `users` and `id_lookups` together in a Firestore batch).
 
-### Phase 12: Custom Driver Route Waypoints — **DONE**
+### Phase 13: Frozen Automatic Trip Route (`tripOrigin`) — **DONE**
+* Added optional `tripOriginLat` / `tripOriginLng` to `LiveLocation` (Flutter & `admin-web`).
+* On **Start Morning Trip**, the driver's first GPS fix is locked as `tripOrigin` in `live_locations/{busId}` (cleared automatically on **Stop Trip**).
+* **Driver**, **Student**, and **`admin-web` Live Fleet** maps generate the automatic road-following route **once** from `tripOrigin → stop 1 → stop 2 → ...` and do **not** recalculate as the bus moves — preventing the route from looping back to visited stops and cutting OSRM API calls down to 1 per trip.
+* Verified: `flutter analyze` (0 issues), `flutter test` (10/10 passed), and `admin-web` `npm run build` (0 errors).
+
+### Phase 12: Custom Driver Route Waypoints — **DONE** (`ee009b9`)
 * **Firestore Rules (`firestore.rules`):** Deployed update allowing assigned drivers to update `routeWaypoints` alongside `isActive` on `buses/{busId}`.
 * **Data Model & Service:** Added `RouteWaypoint` + `routeWaypoints` to `BusInfo` (Flutter & `admin-web`) and `watchRouteWaypoints` / `saveRouteWaypoints` to `LocationService`.
 * **Set Custom Route Screen (`ManageRouteScreen`):** Added to the **Driver** top-right dropdown menu — drivers tap guide points along the exact roads they want to take, see a live OSRM road-snapped preview, and use **Undo**, **Auto** (reset to automatic stop-to-stop routing), or **Save Route**.

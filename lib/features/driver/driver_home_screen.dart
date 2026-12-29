@@ -53,6 +53,8 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   List<BusStop> _stops = const [];
   List<RouteWaypoint> _customWaypoints = const [];
   List<LatLng> _routePoints = const [];
+  LatLng? _tripOrigin;
+  String? _lastRouteKey;
 
   bool _isTripActive = false;
   bool _isBusy = false;
@@ -133,20 +135,30 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
         _customWaypoints.map((w) => LatLng(w.latitude, w.longitude)),
       );
     } else {
-      final loc = _lastLocation;
-      if (loc != null && (loc.latitude != 0 || loc.longitude != 0)) {
-        waypoints.add(LatLng(loc.latitude, loc.longitude));
+      final origin = _tripOrigin;
+      if (origin != null && (origin.latitude != 0 || origin.longitude != 0)) {
+        waypoints.add(origin);
       }
       for (final stop in _stops) {
         waypoints.add(LatLng(stop.latitude, stop.longitude));
       }
     }
     if (waypoints.length < 2) {
+      _lastRouteKey = null;
       if (mounted && _routePoints.isNotEmpty) {
         setState(() => _routePoints = const []);
       }
       return;
     }
+
+    final key = waypoints
+        .map((p) =>
+            '${p.latitude.toStringAsFixed(4)},${p.longitude.toStringAsFixed(4)}')
+        .join(';');
+    if (key == _lastRouteKey) {
+      return;
+    }
+    _lastRouteKey = key;
 
     final points = await _routingService.getRoadRoute(waypoints);
     if (!mounted) return;
@@ -277,22 +289,39 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       _pendingLocation = null;
       _consecutiveUploadFailures = 0;
       _lastSyncedAtMs = null;
+      _tripOrigin = null;
+      _lastRouteKey = null;
 
       _locationSub = _locationService.positionStream(busId).listen(
         (location) {
           if (!mounted) return;
+          final isFirstFix = _tripOrigin == null &&
+              (location.latitude != 0 || location.longitude != 0);
+          final enriched = isFirstFix
+              ? location.copyWith(
+                  tripOriginLat: location.latitude,
+                  tripOriginLng: location.longitude,
+                )
+              : location;
+
           setState(() {
-            _lastLocation = location;
+            _lastLocation = enriched;
+            if (isFirstFix) {
+              _tripOrigin = LatLng(location.latitude, location.longitude);
+            }
           });
 
-          _pendingLocation = location;
+          if (isFirstFix) {
+            _refreshRoute();
+          }
+
+          _pendingLocation = enriched;
           final now = DateTime.now();
           final shouldThrottle = _lastPublishAt != null &&
               now.difference(_lastPublishAt!) < _minPublishInterval &&
               _consecutiveUploadFailures == 0;
           if (!shouldThrottle) {
             _uploadPendingLocation();
-            _refreshRoute();
           }
         },
         onError: (_) {
@@ -371,6 +400,8 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     _locationSub = null;
     _retryTimer?.cancel();
     _pendingLocation = null;
+    _tripOrigin = null;
+    _lastRouteKey = null;
 
     setState(() {
       _isBusy = true;

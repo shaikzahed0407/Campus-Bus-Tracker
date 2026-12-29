@@ -49,4 +49,6 @@ export interface LiveLocation {
   speedMps: number;
   isOnline: boolean;
   updatedAtMs: number;
+  tripOriginLat?: number;
+  tripOriginLng?: number;
 }

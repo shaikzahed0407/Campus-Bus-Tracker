@@ -322,6 +322,10 @@ export function watchLiveLocations(
           speedMps: Number(data.speedMps ?? 0),
           isOnline: Boolean(data.isOnline),
           updatedAtMs: Number(data.updatedAtMs ?? 0),
+          tripOriginLat:
+            typeof data.tripOriginLat === 'number' ? data.tripOriginLat : undefined,
+          tripOriginLng:
+            typeof data.tripOriginLng === 'number' ? data.tripOriginLng : undefined,
         };
       }
       onData(map);

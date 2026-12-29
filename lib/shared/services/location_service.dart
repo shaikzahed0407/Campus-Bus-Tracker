@@ -144,6 +144,8 @@ class FirebaseLocationService implements LocationService {
         'busId': busId,
         'isOnline': isOnline,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+        if (!isOnline) 'tripOriginLat': FieldValue.delete(),
+        if (!isOnline) 'tripOriginLng': FieldValue.delete(),
       },
       SetOptions(merge: true),
     );

@@ -96,16 +96,22 @@ export function LiveFleetMap({
       map.fitBounds(L.latLngBounds(bounds), { padding: [36, 36] });
     }
 
-    // Fetch real road-following routes (prefer driver custom waypoints when set)
+    // Fetch real road-following routes (frozen using tripOrigin when no custom route is set)
     for (const loc of online) {
       const custom = waypointsByBus[loc.busId] ?? [];
       const stops = stopsByBus[loc.busId] ?? [];
+      const hasOrigin =
+        typeof loc.tripOriginLat === 'number' &&
+        typeof loc.tripOriginLng === 'number' &&
+        (loc.tripOriginLat !== 0 || loc.tripOriginLng !== 0);
       const waypoints =
         custom.length >= 2
           ? custom
           : stops.length > 0
             ? [
-                { lat: loc.latitude, lng: loc.longitude },
+                ...(hasOrigin
+                  ? [{ lat: loc.tripOriginLat!, lng: loc.tripOriginLng! }]
+                  : []),
                 ...stops.map((s) => ({ lat: s.latitude, lng: s.longitude })),
               ]
             : [];

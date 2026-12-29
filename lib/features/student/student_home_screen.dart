@@ -49,6 +49,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   List<BusStop> _stops = const [];
   List<RouteWaypoint> _customWaypoints = const [];
   List<LatLng> _routePoints = const [];
+  String? _lastRouteKey;
   Object? _streamError;
   bool _isReloading = false;
   bool _mapReady = false;
@@ -113,6 +114,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     if (location == null ||
         !location.isOnline ||
         !_hasValidCoordinates(location)) {
+      _lastRouteKey = null;
       if (mounted && _routePoints.isNotEmpty) {
         setState(() => _routePoints = const []);
       }
@@ -124,16 +126,27 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         : _stops.isEmpty
             ? const <LatLng>[]
             : <LatLng>[
-                LatLng(location.latitude, location.longitude),
+                if (location.hasTripOrigin)
+                  LatLng(location.tripOriginLat!, location.tripOriginLng!),
                 ..._stops.map((s) => LatLng(s.latitude, s.longitude)),
               ];
 
     if (waypoints.length < 2) {
+      _lastRouteKey = null;
       if (mounted && _routePoints.isNotEmpty) {
         setState(() => _routePoints = const []);
       }
       return;
     }
+
+    final key = waypoints
+        .map((p) =>
+            '${p.latitude.toStringAsFixed(4)},${p.longitude.toStringAsFixed(4)}')
+        .join(';');
+    if (key == _lastRouteKey) {
+      return;
+    }
+    _lastRouteKey = key;
 
     final points = await _routingService.getRoadRoute(waypoints);
     if (!mounted) return;
