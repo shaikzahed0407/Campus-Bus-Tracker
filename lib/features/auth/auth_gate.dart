@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/models/user_profile.dart';
@@ -45,11 +46,35 @@ class AuthGate extends StatelessWidget {
               authService: authService,
               locationService: locationService,
             ),
-          AppRole.admin => AdminHomeScreen(
-              profile: profile,
-              authService: authService,
-              adminService: adminService,
-            ),
+          AppRole.admin => kIsWeb
+              ? AdminHomeScreen(
+                  profile: profile,
+                  authService: authService,
+                  adminService: adminService,
+                )
+              : Scaffold(
+                  body: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.admin_panel_settings_outlined, size: 56),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Admin access is available on the Admin Web Dashboard.',
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: authService.signOut,
+                            child: const Text('Sign Out'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
           AppRole.student => StudentHomeScreen(
               profile: profile,
               authService: authService,

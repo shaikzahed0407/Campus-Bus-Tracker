@@ -167,6 +167,7 @@ test/
 * Added optional `tripOriginLat` / `tripOriginLng` to `LiveLocation` (Flutter & `admin-web`).
 * On **Start Morning Trip**, the driver's first GPS fix is locked as `tripOrigin` in `live_locations/{busId}` (cleared automatically on **Stop Trip**).
 * **Driver**, **Student**, and **`admin-web` Live Fleet** maps generate the automatic road-following route **once** from `tripOrigin → stop 1 → stop 2 → ...` and do **not** recalculate as the bus moves — preventing the route from looping back to visited stops and cutting OSRM API calls down to 1 per trip.
+* **Mobile App Split (`!kIsWeb`):** Hidden the **Admin** tab on `LoginScreen` and guarded `AuthGate` on mobile builds so Android/iOS apps are strictly **Student + Driver**, while **Admin** uses the standalone `admin-web/` dashboard.
 * Verified: `flutter analyze` (0 issues), `flutter test` (10/10 passed), and `admin-web` `npm run build` (0 errors).
 
 ### Phase 12: Custom Driver Route Waypoints — **DONE** (`ee009b9`)

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/models/user_profile.dart';
@@ -147,22 +148,23 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 28),
                     SegmentedButton<AppRole>(
-                      segments: const [
-                        ButtonSegment<AppRole>(
+                      segments: [
+                        const ButtonSegment<AppRole>(
                           value: AppRole.student,
                           label: Text('Student'),
                           icon: Icon(Icons.school_outlined),
                         ),
-                        ButtonSegment<AppRole>(
+                        const ButtonSegment<AppRole>(
                           value: AppRole.driver,
                           label: Text('Driver'),
                           icon: Icon(Icons.badge_outlined),
                         ),
-                        ButtonSegment<AppRole>(
-                          value: AppRole.admin,
-                          label: Text('Admin'),
-                          icon: Icon(Icons.admin_panel_settings_outlined),
-                        ),
+                        if (kIsWeb)
+                          const ButtonSegment<AppRole>(
+                            value: AppRole.admin,
+                            label: Text('Admin'),
+                            icon: Icon(Icons.admin_panel_settings_outlined),
+                          ),
                       ],
                       selected: {_selectedRole},
                       onSelectionChanged: _isLoading
