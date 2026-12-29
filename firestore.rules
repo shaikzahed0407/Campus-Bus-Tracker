@@ -64,7 +64,7 @@ service cloud.firestore {
       allow create, delete: if isAdmin();
       allow update: if isAdmin() || (
         isAssignedDriver(busId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isActive'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isActive', 'routeWaypoints'])
       );
 
       // Pickup stops for each bus route: signed-in users read; assigned driver or admin manages.

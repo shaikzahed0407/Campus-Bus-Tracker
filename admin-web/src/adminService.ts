@@ -255,12 +255,21 @@ export function watchBuses(onData: (buses: BusInfo[]) => void, onError: (err: Er
     (snapshot) => {
       const list: BusInfo[] = snapshot.docs.map((d) => {
         const data = d.data();
+        const rawWaypoints = Array.isArray(data.routeWaypoints)
+          ? data.routeWaypoints
+              .filter(
+                (w): w is { lat: unknown; lng: unknown } =>
+                  Boolean(w) && typeof w === 'object',
+              )
+              .map((w) => ({ lat: Number(w.lat), lng: Number(w.lng) }))
+          : [];
         return {
           id: d.id,
           routeName: String(data.routeName ?? ''),
           plateNumber: String(data.plateNumber ?? ''),
           driverUid: data.driverUid ?? null,
           isActive: Boolean(data.isActive),
+          routeWaypoints: rawWaypoints,
         };
       });
       list.sort((a, b) => a.id.localeCompare(b.id));

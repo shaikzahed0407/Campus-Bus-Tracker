@@ -19,12 +19,18 @@ export interface IdLookup {
   claimed?: boolean;
 }
 
+export interface RouteWaypoint {
+  lat: number;
+  lng: number;
+}
+
 export interface BusInfo {
   id: string;
   routeName: string;
   plateNumber: string;
   driverUid?: string | null;
   isActive: boolean;
+  routeWaypoints?: RouteWaypoint[];
 }
 
 export interface BusStop {

@@ -30,6 +30,10 @@ abstract class LocationService {
 
   Future<BusInfo?> getBusInfo(String busId);
 
+  Stream<List<RouteWaypoint>> watchRouteWaypoints(String busId);
+
+  Future<void> saveRouteWaypoints(String busId, List<RouteWaypoint> waypoints);
+
   Future<void> upsertStop(BusStop stop);
 
   Future<void> deleteStop(String busId, String stopId);
@@ -185,6 +189,32 @@ class FirebaseLocationService implements LocationService {
       return null;
     }
     return BusInfo.fromMap(data, id: doc.id);
+  }
+
+  @override
+  Stream<List<RouteWaypoint>> watchRouteWaypoints(String busId) {
+    return _firestore
+        .collection('buses')
+        .doc(busId)
+        .snapshots()
+        .map((snapshot) {
+      final data = snapshot.data();
+      if (!snapshot.exists || data == null) {
+        return const <RouteWaypoint>[];
+      }
+      return BusInfo.fromMap(data, id: snapshot.id).routeWaypoints;
+    });
+  }
+
+  @override
+  Future<void> saveRouteWaypoints(
+    String busId,
+    List<RouteWaypoint> waypoints,
+  ) {
+    return _firestore.collection('buses').doc(busId).set(
+      {'routeWaypoints': waypoints.map((w) => w.toMap()).toList()},
+      SetOptions(merge: true),
+    );
   }
 
   @override

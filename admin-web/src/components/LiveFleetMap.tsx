@@ -1,14 +1,19 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { fetchRoadRoute } from '../routing';
-import type { BusStop, LiveLocation } from '../types';
+import type { BusStop, LiveLocation, RouteWaypoint } from '../types';
 
 interface LiveFleetMapProps {
   locations: LiveLocation[];
   stopsByBus: Record<string, BusStop[]>;
+  waypointsByBus: Record<string, RouteWaypoint[]>;
 }
 
-export function LiveFleetMap({ locations, stopsByBus }: LiveFleetMapProps) {
+export function LiveFleetMap({
+  locations,
+  stopsByBus,
+  waypointsByBus,
+}: LiveFleetMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<L.LayerGroup | null>(null);
@@ -91,14 +96,20 @@ export function LiveFleetMap({ locations, stopsByBus }: LiveFleetMapProps) {
       map.fitBounds(L.latLngBounds(bounds), { padding: [36, 36] });
     }
 
-    // Fetch real road-following routes (with straight-line fallback)
+    // Fetch real road-following routes (prefer driver custom waypoints when set)
     for (const loc of online) {
+      const custom = waypointsByBus[loc.busId] ?? [];
       const stops = stopsByBus[loc.busId] ?? [];
-      if (stops.length === 0) continue;
-      const waypoints = [
-        { lat: loc.latitude, lng: loc.longitude },
-        ...stops.map((s) => ({ lat: s.latitude, lng: s.longitude })),
-      ];
+      const waypoints =
+        custom.length >= 2
+          ? custom
+          : stops.length > 0
+            ? [
+                { lat: loc.latitude, lng: loc.longitude },
+                ...stops.map((s) => ({ lat: s.latitude, lng: s.longitude })),
+              ]
+            : [];
+      if (waypoints.length < 2) continue;
       void fetchRoadRoute(waypoints).then((points) => {
         if (cancelled || !routesRef.current || points.length < 2) return;
         L.polyline(points, {
@@ -112,7 +123,7 @@ export function LiveFleetMap({ locations, stopsByBus }: LiveFleetMapProps) {
     return () => {
       cancelled = true;
     };
-  }, [locations, stopsByBus]);
+  }, [locations, stopsByBus, waypointsByBus]);
 
   return <div ref={containerRef} className="fleet-map" aria-label="Live bus fleet map" />;
 }

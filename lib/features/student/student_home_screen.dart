@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/models/bus_info.dart';
 import '../../shared/models/bus_stop.dart';
 import '../../shared/models/live_location.dart';
 import '../../shared/models/user_profile.dart';
@@ -41,10 +42,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   StreamSubscription<LiveLocation?>? _locationSub;
   StreamSubscription<List<BusStop>>? _stopsSub;
+  StreamSubscription<List<RouteWaypoint>>? _routeWaypointsSub;
   Timer? _autoCenterTimer;
 
   LiveLocation? _location;
   List<BusStop> _stops = const [];
+  List<RouteWaypoint> _customWaypoints = const [];
   List<LatLng> _routePoints = const [];
   Object? _streamError;
   bool _isReloading = false;
@@ -77,6 +80,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     _autoCenterTimer?.cancel();
     _locationSub?.cancel();
     _stopsSub?.cancel();
+    _routeWaypointsSub?.cancel();
     _mapController.dispose();
     if (_ownsRoutingService) {
       _routingService.dispose();
@@ -108,18 +112,29 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     final location = _location;
     if (location == null ||
         !location.isOnline ||
-        !_hasValidCoordinates(location) ||
-        _stops.isEmpty) {
+        !_hasValidCoordinates(location)) {
       if (mounted && _routePoints.isNotEmpty) {
         setState(() => _routePoints = const []);
       }
       return;
     }
 
-    final waypoints = <LatLng>[
-      LatLng(location.latitude, location.longitude),
-      ..._stops.map((s) => LatLng(s.latitude, s.longitude)),
-    ];
+    final waypoints = _customWaypoints.length >= 2
+        ? _customWaypoints.map((w) => LatLng(w.latitude, w.longitude)).toList()
+        : _stops.isEmpty
+            ? const <LatLng>[]
+            : <LatLng>[
+                LatLng(location.latitude, location.longitude),
+                ..._stops.map((s) => LatLng(s.latitude, s.longitude)),
+              ];
+
+    if (waypoints.length < 2) {
+      if (mounted && _routePoints.isNotEmpty) {
+        setState(() => _routePoints = const []);
+      }
+      return;
+    }
+
     final points = await _routingService.getRoadRoute(waypoints);
     if (!mounted) return;
     setState(() => _routePoints = points);
@@ -128,6 +143,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   void _subscribeToBus() {
     _locationSub?.cancel();
     _stopsSub?.cancel();
+    _routeWaypointsSub?.cancel();
 
     final busId = _busId;
     if (busId == null) {
@@ -175,6 +191,17 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         if (!mounted) return;
         setState(() {
           _stops = stops;
+        });
+        _refreshRoute();
+      },
+      onError: (_) {},
+    );
+
+    _routeWaypointsSub = _locationService.watchRouteWaypoints(busId).listen(
+      (waypoints) {
+        if (!mounted) return;
+        setState(() {
+          _customWaypoints = waypoints;
         });
         _refreshRoute();
       },

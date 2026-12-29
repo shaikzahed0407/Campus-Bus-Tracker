@@ -67,6 +67,16 @@ class _FlakyLocationService implements LocationService {
   Future<BusInfo?> getBusInfo(String busId) async => null;
 
   @override
+  Stream<List<RouteWaypoint>> watchRouteWaypoints(String busId) =>
+      const Stream.empty();
+
+  @override
+  Future<void> saveRouteWaypoints(
+    String busId,
+    List<RouteWaypoint> waypoints,
+  ) async {}
+
+  @override
   Future<void> upsertStop(BusStop stop) async {}
 
   @override

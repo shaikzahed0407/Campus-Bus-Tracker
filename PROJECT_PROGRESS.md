@@ -163,7 +163,14 @@ test/
   * **Buses & Stops:** Add/edit/delete buses, assign driver UID, and manage ordered pickup stops in a modal dialog.
   * **Users:** Role filter pills (`All`, `Students`, `Drivers`, `Admins`), search box, and add/edit/delete user profiles (syncs `users` and `id_lookups` together in a Firestore batch).
 
-### Phase 11: Map Stop Picker, Road-Following Routes & Account Menu — **DONE**
+### Phase 12: Custom Driver Route Waypoints — **DONE**
+* **Firestore Rules (`firestore.rules`):** Deployed update allowing assigned drivers to update `routeWaypoints` alongside `isActive` on `buses/{busId}`.
+* **Data Model & Service:** Added `RouteWaypoint` + `routeWaypoints` to `BusInfo` (Flutter & `admin-web`) and `watchRouteWaypoints` / `saveRouteWaypoints` to `LocationService`.
+* **Set Custom Route Screen (`ManageRouteScreen`):** Added to the **Driver** top-right dropdown menu — drivers tap guide points along the exact roads they want to take, see a live OSRM road-snapped preview, and use **Undo**, **Auto** (reset to automatic stop-to-stop routing), or **Save Route**.
+* **Synced Across All Maps:** **Driver**, **Student**, and **`admin-web` Live Fleet** maps all automatically draw the driver's custom road-following route when set (and fall back cleanly to automatic routing if cleared).
+* Verified: `firestore.rules` deployed, `flutter analyze` (0 issues), `flutter test` (10/10 passed), and `admin-web` `npm run build` (0 errors).
+
+### Phase 11: Map Stop Picker, Road-Following Routes & Account Menu — **DONE** (`7cfa134`)
 * **Firestore Rules (`firestore.rules`):** Deployed update allowing assigned drivers (`isAssignedDriver(busId)`) to **add, edit, and delete** pickup stops on their own bus (`buses/{busId}/stops/{stopId}`).
 * **Real Road-Following Routing:** Added `RoutingService` (Flutter) and `routing.ts` (`admin-web`) using the free public **OSRM** driving route API with caching and automatic straight-line fallback when offline.
 * **Driver Console (Flutter):**

@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/models/bus_info.dart';
 import '../../shared/models/bus_stop.dart';
 import '../../shared/models/live_location.dart';
 import '../../shared/models/user_profile.dart';
@@ -11,6 +12,7 @@ import '../../shared/services/auth_service.dart';
 import '../../shared/services/location_service.dart';
 import '../../shared/services/routing_service.dart';
 import '../../shared/widgets/account_menu_button.dart';
+import 'manage_route_screen.dart';
 import 'manage_stops_screen.dart';
 
 class DriverHomeScreen extends StatefulWidget {
@@ -42,12 +44,14 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
 
   StreamSubscription<LiveLocation>? _locationSub;
   StreamSubscription<List<BusStop>>? _stopsSub;
+  StreamSubscription<List<RouteWaypoint>>? _routeWaypointsSub;
   Timer? _retryTimer;
   Timer? _autoCenterTimer;
   DateTime? _lastPublishAt;
   LiveLocation? _lastLocation;
   LiveLocation? _pendingLocation;
   List<BusStop> _stops = const [];
+  List<RouteWaypoint> _customWaypoints = const [];
   List<LatLng> _routePoints = const [];
 
   bool _isTripActive = false;
@@ -76,6 +80,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     _retryTimer?.cancel();
     _locationSub?.cancel();
     _stopsSub?.cancel();
+    _routeWaypointsSub?.cancel();
     _mapController.dispose();
     if (_ownsRoutingService) {
       _routingService.dispose();
@@ -90,12 +95,21 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
 
   void _subscribeStops() {
     _stopsSub?.cancel();
+    _routeWaypointsSub?.cancel();
     final busId = _busId;
     if (busId == null) return;
     _stopsSub = _locationService.watchBusStops(busId).listen((stops) {
       if (!mounted) return;
       setState(() {
         _stops = stops;
+      });
+      _refreshRoute();
+    });
+    _routeWaypointsSub =
+        _locationService.watchRouteWaypoints(busId).listen((waypoints) {
+      if (!mounted) return;
+      setState(() {
+        _customWaypoints = waypoints;
       });
       _refreshRoute();
     });
@@ -114,12 +128,18 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
 
   Future<void> _refreshRoute() async {
     final waypoints = <LatLng>[];
-    final loc = _lastLocation;
-    if (loc != null && (loc.latitude != 0 || loc.longitude != 0)) {
-      waypoints.add(LatLng(loc.latitude, loc.longitude));
-    }
-    for (final stop in _stops) {
-      waypoints.add(LatLng(stop.latitude, stop.longitude));
+    if (_customWaypoints.length >= 2) {
+      waypoints.addAll(
+        _customWaypoints.map((w) => LatLng(w.latitude, w.longitude)),
+      );
+    } else {
+      final loc = _lastLocation;
+      if (loc != null && (loc.latitude != 0 || loc.longitude != 0)) {
+        waypoints.add(LatLng(loc.latitude, loc.longitude));
+      }
+      for (final stop in _stops) {
+        waypoints.add(LatLng(stop.latitude, stop.longitude));
+      }
     }
     if (waypoints.length < 2) {
       if (mounted && _routePoints.isNotEmpty) {
@@ -172,6 +192,30 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
         builder: (_) => ManageStopsScreen(
           busId: busId,
           locationService: _locationService,
+          initialCenter: _initialMapCenter,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openManageRoute() async {
+    final busId = _busId;
+    if (busId == null) {
+      setState(() {
+        _errorMessage =
+            'No bus is assigned to your account. Ask your admin to assign one.';
+      });
+      return;
+    }
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ManageRouteScreen(
+          busId: busId,
+          locationService: _locationService,
+          routingService: _routingService,
+          stops: _stops,
+          initialWaypoints: _customWaypoints,
           initialCenter: _initialMapCenter,
         ),
       ),
@@ -391,6 +435,12 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                 label: 'Manage Pickup Spots',
                 icon: Icons.pin_drop_outlined,
                 onSelected: _openManageStops,
+              ),
+              AccountMenuAction(
+                value: 'route',
+                label: 'Set Custom Route',
+                icon: Icons.alt_route_rounded,
+                onSelected: _openManageRoute,
               ),
               AccountMenuAction(
                 value: 'settings',

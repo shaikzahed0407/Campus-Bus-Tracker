@@ -162,6 +162,16 @@ export function App() {
     () => locationList.filter((l) => l.isOnline).length,
     [locationList],
   );
+  const waypointsByBus = useMemo(() => {
+    const map: Record<string, Array<{ lat: number; lng: number }>> = {};
+    for (const bus of buses) {
+      if (bus.routeWaypoints && bus.routeWaypoints.length >= 2) {
+        map[bus.id] = bus.routeWaypoints;
+      }
+    }
+    return map;
+  }, [buses]);
+
   const studentCount = useMemo(
     () => users.filter((u) => u.role === 'student').length,
     [users],
@@ -285,7 +295,11 @@ export function App() {
                   {onlineCount} active
                 </span>
               </div>
-              <LiveFleetMap locations={locationList} stopsByBus={stopsByBus} />
+              <LiveFleetMap
+                locations={locationList}
+                stopsByBus={stopsByBus}
+                waypointsByBus={waypointsByBus}
+              />
             </section>
 
             <section className="card">
