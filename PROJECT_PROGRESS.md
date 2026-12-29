@@ -163,7 +163,11 @@ test/
   * **Buses & Stops:** Add/edit/delete buses, assign driver UID, and manage ordered pickup stops in a modal dialog.
   * **Users:** Role filter pills (`All`, `Students`, `Drivers`, `Admins`), search box, and add/edit/delete user profiles (syncs `users` and `id_lookups` together in a Firestore batch).
 
-### Phase 13: Frozen Automatic Trip Route (`tripOrigin`) — **DONE**
+### Release Android APK Build — **DONE**
+* Configured Flutter to use `D:\AndroidSDK`, installed `ndk/28.2.13676358`, and added `-Djava.net.preferIPv4Stack=true` to `android/gradle.properties` so Gradle downloads work reliably over IPv4.
+* Built installable release APK: `build\app\outputs\flutter-apk\app-release.apk` (**53.0 MB**), containing **Student + Driver** only (Admin hidden on mobile).
+
+### Phase 13: Frozen Automatic Trip Route (`tripOrigin`) — **DONE** (`ca7b32c`)
 * Added optional `tripOriginLat` / `tripOriginLng` to `LiveLocation` (Flutter & `admin-web`).
 * On **Start Morning Trip**, the driver's first GPS fix is locked as `tripOrigin` in `live_locations/{busId}` (cleared automatically on **Stop Trip**).
 * **Driver**, **Student**, and **`admin-web` Live Fleet** maps generate the automatic road-following route **once** from `tripOrigin → stop 1 → stop 2 → ...` and do **not** recalculate as the bus moves — preventing the route from looping back to visited stops and cutting OSRM API calls down to 1 per trip.
