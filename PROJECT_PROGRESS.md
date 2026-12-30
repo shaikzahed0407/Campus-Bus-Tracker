@@ -204,10 +204,9 @@ test/
 ---
 
 ## Remaining Phases / Optional Future Enhancements
-* Install Android Studio / Android SDK on `D:\Android` to build/test the Student & Driver APK on a real Android phone with locked-screen background GPS.
-* Decide whether to keep or hide the Admin option inside the Flutter mobile app.
+* **Single-Device Session Lock (Security):** Prevent the same user account from staying logged in on two phones simultaneously by tracking `users/{uid}.activeSessionId` and listening in `AuthGate` (new login kicks out the old device, stops any active driver GPS trip, and shows a sign-out reason message).
 * Add Firebase Cloud Messaging (FCM) push notifications (requires Cloud Functions / Blaze plan for automated server-side proximity triggers).
-* Add route polyline drawing on the Student map connecting ordered pickup stops.
+* Add `passedStopIds` per trip to mark visited stops grey with a checkmark and skip them when calculating ETAs/approach alerts.
 * Deploy `admin-web/dist` to Firebase Hosting (`firebase deploy --only hosting`).
 
 ---
