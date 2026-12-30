@@ -163,6 +163,10 @@ test/
   * **Buses & Stops:** Add/edit/delete buses, assign driver UID, and manage ordered pickup stops in a modal dialog.
   * **Users:** Role filter pills (`All`, `Students`, `Drivers`, `Admins`), search box, and add/edit/delete user profiles (syncs `users` and `id_lookups` together in a Firestore batch).
 
+### Firebase Hosting Deployment (`admin-web`) — **DONE**
+* Configured `hosting` in `firebase.json` (`public: "admin-web/dist"` with SPA rewrite to `/index.html`).
+* Deployed live Admin Web Dashboard to: `https://student-bus-tracker-14e79.web.app`
+
 ### Release Android APK Build — **DONE**
 * Configured Flutter to use `D:\AndroidSDK`, installed `ndk/28.2.13676358`, and added `-Djava.net.preferIPv4Stack=true` to `android/gradle.properties` so Gradle downloads work reliably over IPv4.
 * Built installable release APK: `build\app\outputs\flutter-apk\app-release.apk` (**53.0 MB**), containing **Student + Driver** only (Admin hidden on mobile).
@@ -207,7 +211,6 @@ test/
 * **Single-Device Session Lock (Security):** Prevent the same user account from staying logged in on two phones simultaneously by tracking `users/{uid}.activeSessionId` and listening in `AuthGate` (new login kicks out the old device, stops any active driver GPS trip, and shows a sign-out reason message).
 * Add Firebase Cloud Messaging (FCM) push notifications (requires Cloud Functions / Blaze plan for automated server-side proximity triggers).
 * Add `passedStopIds` per trip to mark visited stops grey with a checkmark and skip them when calculating ETAs/approach alerts.
-* Deploy `admin-web/dist` to Firebase Hosting (`firebase deploy --only hosting`).
 
 ---
 
